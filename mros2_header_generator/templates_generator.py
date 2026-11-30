@@ -15,6 +15,8 @@ def toSnakeCase(string):
     return re.sub("(.[A-Z])",lambda x:x.group(1)[0] + "_" +x.group(1)[1],string).lower()
 
 def main():
+    global pubMsgTypes, subMsgTypes, includeFiles
+
     print('Generate template.hpp from mros2 app code file.')
 
     parser = argparse.ArgumentParser(description='Generate template.hpp from mros2 app code file.')
@@ -40,20 +42,26 @@ def main():
                     left_idx = line.index('<')
                     right_idx =line.index('>')
                     pubMsgTypes.append(line[left_idx+1:right_idx])
-                    
+
                 if "create_subscription" in m_line:
                     line = m_line.strip()
                     left_idx = line.index('<')
                     right_idx =line.index('>')
                     subMsgTypes.append(line[left_idx+1:right_idx])
-                    
-            pubSubUnion = list(set(pubMsgTypes + subMsgTypes))
-            for msgType in pubSubUnion:
-                typeArr = msgType.split('::')
-                typeArr[2] = toSnakeCase(typeArr[2])
-                includeFile = '/'.join(typeArr)
-                includeFile = '#include "' + includeFile + '.hpp"'
-                includeFiles.append(includeFile)
+
+    # Deduplicate message types with a set.
+    pubMsgTypes = sorted(set(pubMsgTypes))
+    subMsgTypes = sorted(set(subMsgTypes))
+
+    pubSubUnion = sorted(set(pubMsgTypes + subMsgTypes))
+    for msgType in pubSubUnion:
+        typeArr = msgType.split('::')
+        typeArr[2] = toSnakeCase(typeArr[2])
+        includeFile = '/'.join(typeArr)
+        includeFile = '#include "' + includeFile + '.hpp"'
+        includeFiles.append(includeFile)
+
+    includeFiles = sorted(set(includeFiles))
                 
     env = Environment(loader=FileSystemLoader(path.dirname(__file__)))
     template = env.get_template('templates.tpl')
