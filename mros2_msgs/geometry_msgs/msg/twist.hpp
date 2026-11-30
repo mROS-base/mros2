@@ -81,34 +81,38 @@ public:
     return {(cntPubMemberLocal - sizeof(uint32_t)) >= pubDataSize, cntLocalFrag};
   }
 
-  
+
   geometry_msgs::msg::Vector3 linear;
-  
+
   geometry_msgs::msg::Vector3 angular;
-  
+
 
   uint32_t copyToBuf(uint8_t *addrPtr)
   {
     uint32_t tmpPub = 0;
     uint32_t arraySize;
     uint32_t stringSize;
-    
-    
-    
+
+    {
+
+
     tmpPub = linear.copyToBuf(addrPtr);
     cntPub += tmpPub;
     addrPtr += tmpPub;
-    
-    
-    
-    
-    
+
+
+    }
+
+    {
+
+
     tmpPub = angular.copyToBuf(addrPtr);
     cntPub += tmpPub;
     addrPtr += tmpPub;
-    
-    
-    
+
+
+    }
+
 
     return cntPub;
   }
@@ -119,27 +123,173 @@ public:
     uint32_t arraySize;
     uint32_t stringSize;
 
-    
-    
-    
+
+
+
     tmpSub = linear.copyFromBuf(addrPtr);
     cntSub += tmpSub;
     addrPtr += tmpSub;
-    
 
-    
-    
-    
-    
+
+
+
+
+
     tmpSub = angular.copyFromBuf(addrPtr);
     cntSub += tmpSub;
     addrPtr += tmpSub;
-    
 
-    
-    
+
+
+
 
     return cntSub;
+  }
+
+  bool copyFromBuf(const uint8_t *addrPtr, uint32_t availableBytes)
+  {
+    if (addrPtr == nullptr)
+    {
+      return false;
+    }
+    Twist decoded;
+    uint32_t offset = 0;
+    auto align = [&](uint32_t boundary) -> bool
+    {
+      const uint32_t remainder = offset % boundary;
+      const uint32_t padding = remainder == 0 ? 0 : boundary - remainder;
+      if (padding > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += padding;
+      return true;
+    };
+    auto take = [&](void *destination, uint32_t length) -> bool
+    {
+      if (offset > availableBytes || length > availableBytes - offset)
+      {
+        return false;
+      }
+      if (length > 0)
+      {
+        memcpy(destination, addrPtr + offset, length);
+      }
+      offset += length;
+      return true;
+    };
+
+
+
+
+    if (!decoded.linear.copyFromBuf(
+            addrPtr + offset, availableBytes - offset) ||
+        decoded.linear.cntSub > availableBytes - offset)
+    {
+      return false;
+    }
+    offset += decoded.linear.cntSub;
+
+
+
+
+
+    if (!decoded.angular.copyFromBuf(
+            addrPtr + offset, availableBytes - offset) ||
+        decoded.angular.cntSub > availableBytes - offset)
+    {
+      return false;
+    }
+    offset += decoded.angular.cntSub;
+
+
+
+
+    decoded.cntSub = offset;
+    *this = std::move(decoded);
+    return true;
+  }
+
+  bool boundedSizeFromBuf(
+      const uint8_t *addrPtr, uint32_t availableBytes,
+      uint32_t &consumedBytes) const
+  {
+    if (addrPtr == nullptr)
+    {
+      return false;
+    }
+    uint32_t offset = 0;
+    auto align = [&](uint32_t boundary) -> bool
+    {
+      const uint32_t remainder = offset % boundary;
+      const uint32_t padding = remainder == 0 ? 0 : boundary - remainder;
+      if (padding > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += padding;
+      return true;
+    };
+    auto skip = [&](uint64_t length) -> bool
+    {
+      if (offset > availableBytes || length > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += static_cast<uint32_t>(length);
+      return true;
+    };
+    auto readU32 = [&](uint32_t &value) -> bool
+    {
+      if (offset > availableBytes ||
+          sizeof(value) > availableBytes - offset)
+      {
+        return false;
+      }
+      memcpy(&value, addrPtr + offset, sizeof(value));
+      offset += sizeof(value);
+      return true;
+    };
+
+
+
+
+    {
+      uint32_t nestedBytes = 0;
+      if (!linear.boundedSizeFromBuf(
+              addrPtr + offset, availableBytes - offset, nestedBytes) ||
+          !skip(nestedBytes))
+      {
+        return false;
+      }
+    }
+
+
+
+
+
+    {
+      uint32_t nestedBytes = 0;
+      if (!angular.boundedSizeFromBuf(
+              addrPtr + offset, availableBytes - offset, nestedBytes) ||
+          !skip(nestedBytes))
+      {
+        return false;
+      }
+    }
+
+
+
+
+    consumedBytes = offset;
+    return true;
+  }
+
+  bool validateFromBuf(
+      const uint8_t *addrPtr, uint32_t availableBytes) const
+  {
+    uint32_t consumedBytes = 0;
+    return boundedSizeFromBuf(addrPtr, availableBytes, consumedBytes);
   }
 
   void memAlign(uint8_t *addrPtr)
