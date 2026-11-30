@@ -114,6 +114,7 @@ public:
     uint32_t arraySize;
     uint32_t stringSize;
     {%for def_data in msg.def %}
+    {
     {% if def_data.isCustomType%}
     {% if def_data.isArray%}
     if (cntPub % 4 > 0)
@@ -338,6 +339,7 @@ public:
     cntPub += {{def_data.size}};
 
     {% endif %}
+    }
     {% endfor %}
 
     return cntPub;
@@ -566,6 +568,369 @@ public:
     {% endfor %}
 
     return cntSub;
+  }
+
+  bool copyFromBuf(const uint8_t *addrPtr, uint32_t availableBytes)
+  {
+    if (addrPtr == nullptr)
+    {
+      return false;
+    }
+    {{msg.name}} decoded;
+    uint32_t offset = 0;
+    auto align = [&](uint32_t boundary) -> bool
+    {
+      const uint32_t remainder = offset % boundary;
+      const uint32_t padding = remainder == 0 ? 0 : boundary - remainder;
+      if (padding > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += padding;
+      return true;
+    };
+    auto take = [&](void *destination, uint32_t length) -> bool
+    {
+      if (offset > availableBytes || length > availableBytes - offset)
+      {
+        return false;
+      }
+      if (length > 0)
+      {
+        memcpy(destination, addrPtr + offset, length);
+      }
+      offset += length;
+      return true;
+    };
+
+    {% for def_data in msg.def %}
+    {% if def_data.isCustomType %}
+    {% if def_data.isArray %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t arraySize = 0;
+      if (!take(&arraySize, sizeof(arraySize)) ||
+          arraySize > availableBytes - offset)
+      {
+        return false;
+      }
+      {% if def_data.boundedArray %}
+      if (arraySize != {{def_data.boundedArray}})
+      {
+        return false;
+      }
+      {% else %}
+      decoded.{{def_data.typeName}}.clear();
+      decoded.{{def_data.typeName}}.reserve(arraySize);
+      {% endif %}
+      for (uint32_t index = 0; index < arraySize; ++index)
+      {
+        {{def_data.cppType}} element;
+        if (!element.copyFromBuf(addrPtr + offset, availableBytes - offset) ||
+            element.cntSub > availableBytes - offset)
+        {
+          return false;
+        }
+        offset += element.cntSub;
+        {% if def_data.boundedArray %}
+        decoded.{{def_data.typeName}}[index] = std::move(element);
+        {% else %}
+        decoded.{{def_data.typeName}}.push_back(std::move(element));
+        {% endif %}
+      }
+    }
+    {% else %}
+    if (!decoded.{{def_data.typeName}}.copyFromBuf(
+            addrPtr + offset, availableBytes - offset) ||
+        decoded.{{def_data.typeName}}.cntSub > availableBytes - offset)
+    {
+      return false;
+    }
+    offset += decoded.{{def_data.typeName}}.cntSub;
+    {% endif %}
+    {% elif def_data.boundedArray %}
+    if (!align({{def_data.size}}))
+    {
+      return false;
+    }
+    {
+      const uint64_t byteCount =
+          static_cast<uint64_t>({{def_data.boundedArray}}) *
+          {{def_data.size}};
+      if (byteCount > availableBytes - offset ||
+          !take(decoded.{{def_data.typeName}}.data(),
+                static_cast<uint32_t>(byteCount)))
+      {
+        return false;
+      }
+    }
+    {% elif def_data.isArray %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t arraySize = 0;
+      if (!take(&arraySize, sizeof(arraySize)))
+      {
+        return false;
+      }
+      {% if def_data.cppType == "string" %}
+      if (arraySize > availableBytes - offset)
+      {
+        return false;
+      }
+      decoded.{{def_data.typeName}}.clear();
+      decoded.{{def_data.typeName}}.reserve(arraySize);
+      for (uint32_t index = 0; index < arraySize; ++index)
+      {
+        if (!align(4))
+        {
+          return false;
+        }
+        uint32_t stringSize = 0;
+        if (!take(&stringSize, sizeof(stringSize)) ||
+            stringSize > availableBytes - offset)
+        {
+          return false;
+        }
+        decoded.{{def_data.typeName}}.emplace_back(
+            reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+        offset += stringSize;
+      }
+      {% else %}
+      if (!align({{def_data.size}}))
+      {
+        return false;
+      }
+      const uint64_t byteCount =
+          static_cast<uint64_t>(arraySize) * {{def_data.size}};
+      if (byteCount > availableBytes - offset)
+      {
+        return false;
+      }
+      decoded.{{def_data.typeName}}.resize(arraySize);
+      if (!take(decoded.{{def_data.typeName}}.data(),
+                static_cast<uint32_t>(byteCount)))
+      {
+        return false;
+      }
+      {% endif %}
+    }
+    {% elif def_data.cppType == "string" %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t stringSize = 0;
+      if (!take(&stringSize, sizeof(stringSize)) ||
+          stringSize > availableBytes - offset)
+      {
+        return false;
+      }
+      decoded.{{def_data.typeName}}.assign(
+          reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+      offset += stringSize;
+    }
+    {% elif def_data.cppType == "header" %}
+    if (!align(4) ||
+        !take(&decoded.sec, sizeof(decoded.sec)) ||
+        !take(&decoded.nanosec, sizeof(decoded.nanosec)))
+    {
+      return false;
+    }
+    {
+      uint32_t stringSize = 0;
+      if (!take(&stringSize, sizeof(stringSize)) ||
+          stringSize > availableBytes - offset)
+      {
+        return false;
+      }
+      decoded.frame_id.assign(
+          reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+      offset += stringSize;
+    }
+    {% else %}
+    if (!align({{def_data.size}}) ||
+        !take(&decoded.{{def_data.typeName}}, {{def_data.size}}))
+    {
+      return false;
+    }
+    {% endif %}
+    {% endfor %}
+
+    decoded.cntSub = offset;
+    *this = std::move(decoded);
+    return true;
+  }
+
+  bool boundedSizeFromBuf(
+      const uint8_t *addrPtr, uint32_t availableBytes,
+      uint32_t &consumedBytes) const
+  {
+    if (addrPtr == nullptr)
+    {
+      return false;
+    }
+    uint32_t offset = 0;
+    auto align = [&](uint32_t boundary) -> bool
+    {
+      const uint32_t remainder = offset % boundary;
+      const uint32_t padding = remainder == 0 ? 0 : boundary - remainder;
+      if (padding > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += padding;
+      return true;
+    };
+    auto skip = [&](uint64_t length) -> bool
+    {
+      if (offset > availableBytes || length > availableBytes - offset)
+      {
+        return false;
+      }
+      offset += static_cast<uint32_t>(length);
+      return true;
+    };
+    auto readU32 = [&](uint32_t &value) -> bool
+    {
+      if (offset > availableBytes ||
+          sizeof(value) > availableBytes - offset)
+      {
+        return false;
+      }
+      memcpy(&value, addrPtr + offset, sizeof(value));
+      offset += sizeof(value);
+      return true;
+    };
+
+    {% for def_data in msg.def %}
+    {% if def_data.isCustomType %}
+    {% if def_data.isArray %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t arraySize = 0;
+      if (!readU32(arraySize) || arraySize > availableBytes - offset)
+      {
+        return false;
+      }
+      {% if def_data.boundedArray %}
+      if (arraySize != {{def_data.boundedArray}})
+      {
+        return false;
+      }
+      {% endif %}
+      for (uint32_t index = 0; index < arraySize; ++index)
+      {
+        {{def_data.cppType}} element;
+        uint32_t elementBytes = 0;
+        if (!element.boundedSizeFromBuf(
+                addrPtr + offset, availableBytes - offset, elementBytes) ||
+            !skip(elementBytes))
+        {
+          return false;
+        }
+      }
+    }
+    {% else %}
+    {
+      uint32_t nestedBytes = 0;
+      if (!{{def_data.typeName}}.boundedSizeFromBuf(
+              addrPtr + offset, availableBytes - offset, nestedBytes) ||
+          !skip(nestedBytes))
+      {
+        return false;
+      }
+    }
+    {% endif %}
+    {% elif def_data.boundedArray %}
+    if (!align({{def_data.size}}) ||
+        !skip(static_cast<uint64_t>({{def_data.boundedArray}}) *
+              {{def_data.size}}))
+    {
+      return false;
+    }
+    {% elif def_data.isArray %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t arraySize = 0;
+      if (!readU32(arraySize))
+      {
+        return false;
+      }
+      {% if def_data.cppType == "string" %}
+      if (arraySize > availableBytes - offset)
+      {
+        return false;
+      }
+      for (uint32_t index = 0; index < arraySize; ++index)
+      {
+        uint32_t stringSize = 0;
+        if (!align(4) || !readU32(stringSize) || !skip(stringSize))
+        {
+          return false;
+        }
+      }
+      {% else %}
+      if (!align({{def_data.size}}) ||
+          !skip(static_cast<uint64_t>(arraySize) * {{def_data.size}}))
+      {
+        return false;
+      }
+      {% endif %}
+    }
+    {% elif def_data.cppType == "string" %}
+    if (!align(4))
+    {
+      return false;
+    }
+    {
+      uint32_t stringSize = 0;
+      if (!readU32(stringSize) || !skip(stringSize))
+      {
+        return false;
+      }
+    }
+    {% elif def_data.cppType == "header" %}
+    if (!align(4) || !skip(8))
+    {
+      return false;
+    }
+    {
+      uint32_t stringSize = 0;
+      if (!readU32(stringSize) || !skip(stringSize))
+      {
+        return false;
+      }
+    }
+    {% else %}
+    if (!align({{def_data.size}}) || !skip({{def_data.size}}))
+    {
+      return false;
+    }
+    {% endif %}
+    {% endfor %}
+
+    consumedBytes = offset;
+    return true;
+  }
+
+  bool validateFromBuf(
+      const uint8_t *addrPtr, uint32_t availableBytes) const
+  {
+    uint32_t consumedBytes = 0;
+    return boundedSizeFromBuf(addrPtr, availableBytes, consumedBytes);
   }
 
   void memAlign(uint8_t *addrPtr)
