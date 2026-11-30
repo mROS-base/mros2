@@ -202,6 +202,22 @@ namespace mros2
   int setIPAddrRTPS(std::array<uint8_t, 4> ipaddr);
 #endif /* __MBED__ */
 
+  // Depth-only overloads kept for code written against upstream mros2,
+  // e.g. create_publisher<T>("topic", 10). The depth becomes a QoSProfile
+  // with the project defaults for every other policy.
+  template <class T>
+  inline Publisher Node::create_publisher(std::string topic_name, int qos)
+  {
+    return create_publisher<T>(topic_name, QoSProfile(qos));
+  }
+
+  template <class T>
+  inline Subscriber Node::create_subscription(std::string topic_name, int qos,
+                                              void (*fp)(T *))
+  {
+    return create_subscription<T>(topic_name, QoSProfile(qos), fp);
+  }
+
 } /* namespace mros2 */
 
 #ifndef __MBED__
