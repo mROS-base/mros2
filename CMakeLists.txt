@@ -5,6 +5,9 @@ cmake_minimum_required(VERSION 3.16.3)
 
 project(mros2)
 
+# mros2 and embeddedRTPS are built as C++17.
+target_compile_features(mros2 INTERFACE cxx_std_17)
+
 target_include_directories(mros2
   BEFORE INTERFACE
   ${PROJECT_SOURCE_DIR}/embeddedRTPS/thirdparty/Micro-CDR/include
