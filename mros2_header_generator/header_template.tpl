@@ -230,7 +230,8 @@ public:
         }
         cntPub += 4 - (cntPub % 4);
       }
-      stringSize = (ptr[i]).size();
+      // The CDR length counts the terminating NUL, which c_str() supplies.
+      stringSize = (ptr[i]).size() + 1U;
       memcpy(addrPtr, &stringSize, 4);
       addrPtr += 4;
       cntPub += 4;
@@ -258,7 +259,8 @@ public:
       }
       cntPub += 4 - (cntPub % 4);
     }
-    stringSize = {{def_data.typeName}}.size();
+    // The CDR length counts the terminating NUL, which c_str() supplies.
+    stringSize = {{def_data.typeName}}.size() + 1U;
     memcpy(addrPtr, &stringSize, 4);
     addrPtr += 4;
     cntPub += 4;
@@ -285,7 +287,8 @@ public:
     addrPtr += 4;
     cntPub += 4;
 
-    stringSize = frame_id.size();
+    // The CDR length counts the terminating NUL, which c_str() supplies.
+    stringSize = frame_id.size() + 1U;
     memcpy(addrPtr, &stringSize, 4);
     addrPtr += 4;
     cntPub += 4;
@@ -464,9 +467,11 @@ public:
       memcpy(&stringSize, addrPtr, 4);
       addrPtr += 4;
       cntSub += 4;
-      string buf;
-      buf.resize(stringSize);
-      memcpy(&buf[0], addrPtr, stringSize);
+      // The application string omits the terminating NUL.
+      string buf(reinterpret_cast<const char *>(addrPtr),
+                 stringSize > 0 && addrPtr[stringSize - 1] == 0
+                     ? stringSize - 1
+                     : stringSize);
       {{def_data.typeName}}.push_back(buf);
       addrPtr += stringSize;
       cntSub += stringSize;
@@ -494,8 +499,11 @@ public:
     memcpy(&stringSize, addrPtr, 4);
     addrPtr += 4;
     cntSub += 4;
-    {{def_data.typeName}}.resize(stringSize);
-    memcpy(&{{def_data.typeName}}[0], addrPtr, stringSize);
+    // The application string omits the terminating NUL.
+    {{def_data.typeName}}.assign(
+        reinterpret_cast<const char *>(addrPtr),
+        stringSize > 0 && addrPtr[stringSize - 1] == 0 ? stringSize - 1
+                                                       : stringSize);
     addrPtr += stringSize;
     cntSub += stringSize;
 
@@ -519,8 +527,11 @@ public:
     memcpy(&stringSize, addrPtr, 4);
     addrPtr += 4;
     cntSub += 4;
-    frame_id.resize(stringSize);
-    memcpy(&frame_id[0], addrPtr, stringSize);
+    // The application string omits the terminating NUL.
+    frame_id.assign(
+        reinterpret_cast<const char *>(addrPtr),
+        stringSize > 0 && addrPtr[stringSize - 1] == 0 ? stringSize - 1
+                                                       : stringSize);
     addrPtr += stringSize;
     cntSub += stringSize;
 
@@ -601,6 +612,14 @@ public:
       }
       offset += length;
       return true;
+    };
+    // CDR string lengths count the terminating NUL; the application string
+    // does not include it.
+    auto applicationStringSize = [](const uint8_t *chars,
+                                    uint32_t wireSize) -> uint32_t
+    {
+      return wireSize > 0 && chars[wireSize - 1] == 0 ? wireSize - 1
+                                                      : wireSize;
     };
 
     {% for def_data in msg.def %}
@@ -698,7 +717,8 @@ public:
           return false;
         }
         decoded.{{def_data.typeName}}.emplace_back(
-            reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+            reinterpret_cast<const char *>(addrPtr + offset),
+            applicationStringSize(addrPtr + offset, stringSize));
         offset += stringSize;
       }
       {% else %}
@@ -733,7 +753,8 @@ public:
         return false;
       }
       decoded.{{def_data.typeName}}.assign(
-          reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+          reinterpret_cast<const char *>(addrPtr + offset),
+          applicationStringSize(addrPtr + offset, stringSize));
       offset += stringSize;
     }
     {% elif def_data.cppType == "header" %}
@@ -751,7 +772,8 @@ public:
         return false;
       }
       decoded.frame_id.assign(
-          reinterpret_cast<const char *>(addrPtr + offset), stringSize);
+          reinterpret_cast<const char *>(addrPtr + offset),
+          applicationStringSize(addrPtr + offset, stringSize));
       offset += stringSize;
     }
     {% else %}
