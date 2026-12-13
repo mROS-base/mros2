@@ -27,6 +27,22 @@ public:
     addrPtr += 2;
   }
 
+  // Bounded decoding: a payload shorter than the value is rejected instead
+  // of read past its end.
+  bool copyFromBuf(const uint8_t *addrPtr, uint32_t availableBytes)
+  {
+    if (addrPtr == nullptr || availableBytes < sizeof(data)) {
+      return false;
+    }
+    memcpy(&data, addrPtr, sizeof(data));
+    return true;
+  }
+
+  bool validateFromBuf(const uint8_t *addrPtr, uint32_t availableBytes) const
+  {
+    return addrPtr != nullptr && availableBytes >= sizeof(data);
+  }
+
   void memAlign(uint8_t *addrPtr)
   {
     return;
