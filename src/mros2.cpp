@@ -1,5 +1,6 @@
 #include "mros2.h"
 #include "mros2/error_handler.h"
+#include "mros2/callback_gate.h"
 #include "mros2/message_decode.h"
 
 #include <rtps/rtps.h>
@@ -31,7 +32,9 @@ namespace mros2
                 "fragment buffer size must be a multiple of 4");
 
   rtps::Domain *domain_ptr = NULL;
-  rtps::Participant *part_ptr = NULL;
+  // Cleared by shutdown(); endpoint creation reads it once.
+  std::atomic<rtps::Participant *> part_ptr{nullptr};
+  std::atomic<bool> completeNodeInit{false};
   // Cleared by shutdown() while other tasks may read them: read each one
   // once into a local before using it.
   std::atomic<rtps::Writer *> pub_ptr{nullptr};
@@ -49,10 +52,66 @@ namespace mros2
       subscriber_callback_slots{};
   std::atomic<size_t> subscriber_callback_slot_count{0};
 
+  // Every application callback (subscriptions and QoS events) runs through
+  // this gate, so shutdown() can stop them and wait for the running ones.
+  CallbackGate application_callback_gate;
+  // How long shutdown() sleeps between checks while it waits for running
+  // callbacks. 10 ms is at least one tick at 100 Hz, so the wait yields.
+  constexpr uint32_t SHUTDOWN_POLL_MS = 10;
+
+  struct QosEventCallback
+  {
+    void (*callback)(void *) = nullptr;
+    void *arg = nullptr;
+  };
+  constexpr size_t MAX_QOS_EVENT_CALLBACKS = 16;
+  std::array<QosEventCallback, MAX_QOS_EVENT_CALLBACKS> qos_event_callbacks{};
+  std::atomic<size_t> qos_event_callback_count{0};
+
+  void qosEventTrampoline(void *args)
+  {
+    const QosEventCallback *event = static_cast<QosEventCallback *>(args);
+    CallbackGateScope scope(application_callback_gate);
+    if (!scope.entered() || event == nullptr || event->callback == nullptr) {
+      return;
+    }
+    event->callback(event->arg);
+  }
+
+  // The registered callback runs through the gate. Returns false when no
+  // slot is left; a null callback clears the endpoint's callback.
+  template <class Register>
+  bool registerQosEventCallback(void (*callback)(void *), void *arg,
+                                Register registerOnEndpoint)
+  {
+    if (callback == nullptr) {
+      registerOnEndpoint(nullptr, nullptr);
+      return true;
+    }
+    const size_t slot =
+        qos_event_callback_count.fetch_add(1, std::memory_order_relaxed);
+    if (slot >= qos_event_callbacks.size()) {
+      qos_event_callback_count.fetch_sub(1, std::memory_order_relaxed);
+      MROS2_ERROR("[MROS2LIB] QoS event callback slots exhausted");
+      return false;
+    }
+    qos_event_callbacks[slot].callback = callback;
+    qos_event_callbacks[slot].arg = arg;
+    registerOnEndpoint(qosEventTrampoline, &qos_event_callbacks[slot]);
+    return true;
+  }
+
+  // The participant of the node, or nullptr when no node exists or it has
+  // been shut down: endpoints are created only on an active node.
+  rtps::Participant *activeParticipant()
+  {
+    rtps::Participant *const participant = part_ptr.load();
+    return completeNodeInit.load() ? participant : nullptr;
+  }
+
 #define SUB_MSG_SIZE 4 // addr size
   osMessageQueueId_t subscriber_msg_queue_id;
 
-  std::atomic<bool> completeNodeInit{false};
   uint8_t endpointId = 0;
   uint32_t subCbArray[10];
 
@@ -161,20 +220,25 @@ namespace mros2
   {
     MROS2_DEBUG("[MROS2LIB] shutdown() called");
 
-    // 1. Reset endpoint pointers so no new publishes/subscribes happen
+    // 1. No new endpoints, publishes or subscription lookups.
+    completeNodeInit = false;
+    part_ptr = nullptr;
     pub_ptr = nullptr;
     sub_ptr = nullptr;
 
-    // 2. Reset match state
+    // 2. Stop every subscription and QoS event callback, and wait for the
+    //    ones already running, so the application may release the state its
+    //    callbacks use once shutdown() returns. A callback that calls
+    //    shutdown() itself is not waited for.
+    application_callback_gate.close([] { osDelay(SHUTDOWN_POLL_MS); });
+
+    // 3. Reset match state.
     subMatched = false;
     pubMatched = false;
 
     // The Domain and its tasks keep running: shutdown() only detaches this
     // node from its endpoints, which are not destroyed. A board is usually
     // restarted rather than shut down.
-
-    part_ptr = NULL;
-    completeNodeInit = false;
 
     MROS2_DEBUG("[MROS2LIB] shutdown() complete");
   }
@@ -202,6 +266,8 @@ namespace mros2
       MROS2_ERROR("[MROS2LIB] ERROR: create_node() failed");
       handle_fatal_error(ErrorCode::NODE_CREATION_FAILED, "create_node");
     }
+    // Callbacks of endpoints created on this node may run again.
+    application_callback_gate.open();
     completeNodeInit = true;
 
     MROS2_DEBUG("[MROS2LIB] successfully created participant");
@@ -214,6 +280,15 @@ namespace mros2
   template <class T>
   Publisher Node::create_publisher(const std::string& topic_name, const QoSProfile& qos)
   {
+    rtps::Participant *const participant = activeParticipant();
+    if (participant == nullptr)
+    {
+      MROS2_ERROR("[MROS2LIB] create_publisher(%s): node is shut down",
+                  topic_name.c_str());
+      Publisher inactive;
+      inactive.topic_name = topic_name;
+      return inactive;
+    }
     const uint32_t physical_history_capacity =
         qos.reliability == rtps::ReliabilityKind_t::RELIABLE
             ? rtps::Config::HISTORY_SIZE_STATEFUL
@@ -238,7 +313,7 @@ namespace mros2
 
     // Create the writer with the full QoS profile.
     rtps::Writer *writer = domain_ptr->createWriter(
-        *part_ptr,
+        *participant,
         ("rt/" + topic_name).c_str(),
         message_traits::TypeName<T *>().value(),
         reliable,
@@ -274,7 +349,7 @@ namespace mros2
     writer->setHistoryDepth(qos.history == HistoryKind::KEEP_LAST ? qos.depth : 0);
 
     /* Register callback to ensure that a publisher is matched to the writer before sending messages */
-    part_ptr->registerOnNewSubscriberMatchedCallback(pubMatch, &subMatched);
+    participant->registerOnNewSubscriberMatchedCallback(pubMatch, &subMatched);
     if (writer->getNumMatchedReader() > 0) {
       pubMatch(&subMatched);
     }
@@ -454,6 +529,15 @@ namespace mros2
   template <class T>
   Subscriber Node::create_subscription(const std::string& topic_name, const QoSProfile& qos, void (*fp)(T *))
   {
+    rtps::Participant *const participant = activeParticipant();
+    if (participant == nullptr)
+    {
+      MROS2_ERROR("[MROS2LIB] create_subscription(%s): node is shut down",
+                  topic_name.c_str());
+      Subscriber inactive;
+      inactive.topic_name = topic_name;
+      return inactive;
+    }
     // No history capacity to check: a Reader keeps no history of its own.
     if (!QoSPolicy::validate(qos))
     {
@@ -496,7 +580,7 @@ namespace mros2
 
     // Create the reader with the full QoS profile.
     rtps::Reader *reader = domain_ptr->createReader(
-        *(this->part),
+        *participant,
         ("rt/" + topic_name).c_str(),
         message_traits::TypeName<T *>().value(),
         reliable,
@@ -524,7 +608,7 @@ namespace mros2
     sub_ptr = reader;
 
     /* Register callback to ensure that a subscriber is matched to the reader before receiving messages */
-    part_ptr->registerOnNewPublisherMatchedCallback(subMatch, &pubMatched);
+    participant->registerOnNewPublisherMatchedCallback(subMatch, &pubMatched);
     if (reader->getNumMatchedWriters() > 0) {
       subMatch(&pubMatched);
     }
@@ -629,6 +713,11 @@ namespace mros2
         cacheChange.getDataSize() < 4 ||
         cacheChange.getData()[0] != 0 ||
         cacheChange.getData()[1] != 1) {
+      return;
+    }
+    // Held until the application callback returns: shutdown() waits for it.
+    CallbackGateScope scope(application_callback_gate);
+    if (!scope.entered()) {
       return;
     }
     SubscribeDataType *sub = static_cast<SubscribeDataType *>(callee);
@@ -919,8 +1008,10 @@ namespace mros2
   {
     rtps::Writer *const writer = pub_ptr;
     if (writer == nullptr) return false;
-    writer->setDeadlineMissedCallback(cb, arg);
-    return true;
+    return registerQosEventCallback(
+        cb, arg, [writer](void (*callback)(void *), void *callbackArg) {
+          writer->setDeadlineMissedCallback(callback, callbackArg);
+        });
   }
 
   bool register_subscriber_deadline_missed_callback(void (*cb)(void *),
@@ -928,8 +1019,10 @@ namespace mros2
   {
     rtps::Reader *const reader = sub_ptr;
     if (reader == nullptr) return false;
-    reader->setDeadlineMissedCallback(cb, arg);
-    return true;
+    return registerQosEventCallback(
+        cb, arg, [reader](void (*callback)(void *), void *callbackArg) {
+          reader->setDeadlineMissedCallback(callback, callbackArg);
+        });
   }
 
   bool register_subscriber_liveliness_lost_callback(void (*cb)(void *),
@@ -937,8 +1030,10 @@ namespace mros2
   {
     rtps::Reader *const reader = sub_ptr;
     if (reader == nullptr) return false;
-    reader->setLivelinessLostCallback(cb, arg);
-    return true;
+    return registerQosEventCallback(
+        cb, arg, [reader](void (*callback)(void *), void *callbackArg) {
+          reader->setLivelinessLostCallback(callback, callbackArg);
+        });
   }
 
   bool register_subscriber_liveliness_recovered_callback(void (*cb)(void *),
@@ -946,8 +1041,10 @@ namespace mros2
   {
     rtps::Reader *const reader = sub_ptr;
     if (reader == nullptr) return false;
-    reader->setLivelinessRecoveredCallback(cb, arg);
-    return true;
+    return registerQosEventCallback(
+        cb, arg, [reader](void (*callback)(void *), void *callbackArg) {
+          reader->setLivelinessRecoveredCallback(callback, callbackArg);
+        });
   }
 
   /* implementation for mros2-mbed */
