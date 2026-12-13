@@ -2,6 +2,7 @@
 #include "mros2/error_handler.h"
 #include "mros2/callback_gate.h"
 #include "mros2/message_decode.h"
+#include "mros2/serialized_sample.h"
 
 #include <rtps/rtps.h>
 #include <array>
@@ -376,59 +377,29 @@ namespace mros2
                    rtps::CacheChange::SerializerCallback{},
                    serializedSize) != nullptr;
       }
-      struct FragmentSerializationState {
-        explicit FragmentSerializationState(const T &source) : message(source) {}
-        T message;
-        std::array<uint8_t, MROS2_FRAGMENT_BUFFER_SIZE> buffer{};
-      };
-      auto state = std::make_shared<FragmentSerializationState>(msg);
-      auto func = [state](rtps::CacheChange::SerializerOperation operation)
+      // Serialize the whole sample now. The writer reads it in fragments,
+      // both for the first transmission and for any retransmission. If the
+      // buffer cannot be allocated, the sample is not published.
+      SerializedSample sample = SerializedSample::serialize(msg, serializedSize);
+      if (!sample.valid()) {
+        MROS2_ERROR("[MROS2LIB] publish(%s): could not serialize a %u-byte "
+                    "sample (no memory, or calcTotalSize() differs from the "
+                    "bytes written)",
+                    topic_name.c_str(), static_cast<unsigned>(serializedSize));
+        return false;
+      }
+      auto func = [sample](rtps::CacheChange::SerializerOperation operation) mutable
       {
         if (operation == rtps::CacheChange::SerializerOperation::RESET)
         {
-          state->message.resetCount();
+          sample.rewind();
           return std::make_pair(
               static_cast<uint8_t *>(nullptr),
               static_cast<rtps::DataSize_t>(0));
         }
-        rtps::DataSize_t len = 0;
-        rtps::DataSize_t mod_len = 0;
-        size_t cdr_enc_offset = 0;
-
-        if (0 == state->message.getPubCnt())
-        {
-          cdr_enc_offset = 4;
-          state->buffer[0] = 0;
-          state->buffer[1] = 1;
-          state->buffer[2] = 0;
-          state->buffer[3] = 0;
-        }
-
-        auto ret = state->message.copyToFragBuf(
-            state->buffer.data() + cdr_enc_offset,
-            state->buffer.size() - cdr_enc_offset);
-        len = ret.second + cdr_enc_offset;
-        if (ret.first)
-        {
-          if (0 < ret.second)
-          {
-            mod_len = len % 4;
-            if (mod_len > 0)
-            {
-              for (int i = 0; i < (4 - mod_len); i++)
-              {
-                state->buffer[len++] = 0;
-              }
-            }
-          }
-          else
-          {
-            state->message.resetCount();
-          }
-        }
-
-        return std::make_pair(state->buffer.data(),
-                              static_cast<rtps::DataSize_t>(len));
+        const auto fragment = sample.nextFragment(MROS2_FRAGMENT_BUFFER_SIZE);
+        return std::make_pair(fragment.first,
+                              static_cast<rtps::DataSize_t>(fragment.second));
       };
       return writer->newChangeCallback(rtps::ChangeKind_t::ALIVE, func,
                                        serializedSize) != nullptr;

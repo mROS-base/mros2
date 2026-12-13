@@ -83,13 +83,25 @@ namespace mros2
   public:
     std::string topic_name;
     // Returns true only when the local RTPS Writer accepts the sample.
-    // This is not a remote-delivery acknowledgment. A false result means the
-    // sample was not admitted (for example because of history/resource or
-    // allocation limits); inspect the publisher counters for diagnosis.
+    // It does not mean that a remote reader received it. publish() returns
+    // false in three cases:
+    //  - the publisher is inactive: shutdown() has been called, or it was
+    //    created after shutdown().
+    //  - publish() could not allocate the buffer for a sample larger than
+    //    the 100-byte inline buffer. Such a sample is serialized in full
+    //    before it is handed to the writer, which keeps the buffer for
+    //    fragmentation and retransmission. The failure happens before the
+    //    sample reaches the writer, so no publisher counter changes;
+    //    publish() logs an error.
+    //  - the writer rejected it (history, Resource Limits or its own
+    //    allocation); see the counters below.
     template <class T>
     bool publish(T &msg);
     bool matched() const;
     uint32_t matched_reader_count() const;
+    // Counters of the RTPS Writer. They count only samples that reach it:
+    // allocation_failure_count() counts the writer's own allocation
+    // failures, not a failure to allocate the sample buffer in publish().
     uint32_t publish_attempt_count() const;
     uint32_t publish_accept_count() const;
     uint32_t resource_reject_count() const;
