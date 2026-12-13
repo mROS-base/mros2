@@ -79,12 +79,9 @@ public:
     uint32_t cntFrag = (cntPubMemberLocal - sizeof(uint32_t));
     uint32_t tmp = std::min(pubDataSize - cntFrag, size - cntLocalFrag);
     if (0 < tmp) {
-      const uint8_t *source = nullptr;
-      if constexpr (std::is_same<T, std::string>::value) {
-        source = reinterpret_cast<const uint8_t *>(data.c_str());
-      } else {
-        source = reinterpret_cast<const uint8_t *>(data.data());
-      }
+      // std::string::data() is null-terminated since C++11, so the
+      // terminator counted in pubDataSize is copied as well.
+      const uint8_t *source = reinterpret_cast<const uint8_t *>(data.data());
       memcpy(addrPtr, source + cntFrag, tmp);
       addrPtr += tmp;
       cntPubMemberLocal += tmp;

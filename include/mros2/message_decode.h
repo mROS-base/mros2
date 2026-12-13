@@ -1,0 +1,83 @@
+#ifndef MROS2_MESSAGE_DECODE_H
+#define MROS2_MESSAGE_DECODE_H
+
+#include <cstdint>
+#include <type_traits>
+#include <utility>
+
+namespace mros2
+{
+
+  // C++14: std::void_t is C++17, and so is if constexpr. The bounded and
+  // legacy decoders are chosen by overload on std::true_type /
+  // std::false_type, so only the selected call is instantiated and a message
+  // that has only one of the two decoders still compiles.
+  template <class...>
+  struct MakeVoid
+  {
+    typedef void type;
+  };
+
+  template <class T, class = void>
+  struct HasBoundedCopyFromBuf : std::false_type {};
+
+  template <class T>
+  struct HasBoundedCopyFromBuf<
+      T, typename MakeVoid<decltype(std::declval<T &>().copyFromBuf(
+             std::declval<const uint8_t *>(),
+             std::declval<uint32_t>()))>::type>
+      : std::true_type {};
+
+  template <class T, class = void>
+  struct HasBoundedValidateFromBuf : std::false_type {};
+
+  template <class T>
+  struct HasBoundedValidateFromBuf<
+      T, typename MakeVoid<decltype(std::declval<const T &>().validateFromBuf(
+             std::declval<const uint8_t *>(),
+             std::declval<uint32_t>()))>::type>
+      : std::true_type {};
+
+  template <class T>
+  bool copyMessageFromBuffer(T &message, const uint8_t *data, uint32_t size,
+                             std::true_type /* bounded */)
+  {
+    return message.copyFromBuf(data, size);
+  }
+
+  template <class T>
+  bool copyMessageFromBuffer(T &message, const uint8_t *data, uint32_t,
+                             std::false_type /* legacy */)
+  {
+    message.copyFromBuf(data);
+    return true;
+  }
+
+  template <class T>
+  bool copyMessageFromBoundedBuffer(
+      T &message, const uint8_t *data, uint32_t size)
+  {
+    return copyMessageFromBuffer(message, data, size,
+                                 HasBoundedCopyFromBuf<T>());
+  }
+
+  template <class T>
+  bool validateMessageBuffer(const uint8_t *data, uint32_t size,
+                             std::true_type /* bounded */)
+  {
+    T message;
+    return message.validateFromBuf(data, size);
+  }
+
+  // A legacy header has no validator, and its decoder does not check the
+  // payload size either.
+  template <class T>
+  bool validateMessageBuffer(const uint8_t *, uint32_t,
+                             std::false_type /* legacy */)
+  {
+    return true;
+  }
+
+} // namespace mros2
+
+#endif // MROS2_MESSAGE_DECODE_H

@@ -1,5 +1,6 @@
 #include "mros2.h"
 #include "mros2/error_handler.h"
+#include "mros2/message_decode.h"
 
 #include <rtps/rtps.h>
 #include <array>
@@ -47,35 +48,6 @@ namespace mros2
   std::array<SubscribeDataType, MAX_SUBSCRIBER_CALLBACK_SLOTS>
       subscriber_callback_slots{};
   std::atomic<size_t> subscriber_callback_slot_count{0};
-
-  template <class T, class = void>
-  struct HasBoundedCopyFromBuf : std::false_type {};
-
-  template <class T>
-  struct HasBoundedCopyFromBuf<
-      T, std::void_t<decltype(std::declval<T &>().copyFromBuf(
-             std::declval<const uint8_t *>(), std::declval<uint32_t>()))>>
-      : std::true_type {};
-
-  template <class T, class = void>
-  struct HasBoundedValidateFromBuf : std::false_type {};
-
-  template <class T>
-  struct HasBoundedValidateFromBuf<
-      T, std::void_t<decltype(std::declval<const T &>().validateFromBuf(
-             std::declval<const uint8_t *>(), std::declval<uint32_t>()))>>
-      : std::true_type {};
-
-  template <class T>
-  bool copyMessageFromBoundedBuffer(
-      T &message, const uint8_t *data, uint32_t size)
-  {
-    if constexpr (HasBoundedCopyFromBuf<T>::value) {
-      return message.copyFromBuf(data, size);
-    }
-    message.copyFromBuf(data);
-    return true;
-  }
 
 #define SUB_MSG_SIZE 4 // addr size
   osMessageQueueId_t subscriber_msg_queue_id;
@@ -645,12 +617,9 @@ namespace mros2
         cacheChange.getData()[1] != 1) {
       return false;
     }
-    if constexpr (HasBoundedValidateFromBuf<T>::value) {
-      T message;
-      return message.validateFromBuf(
-          cacheChange.getData() + 4, cacheChange.getDataSize() - 4U);
-    }
-    return true;
+    return validateMessageBuffer<T>(cacheChange.getData() + 4,
+                                    cacheChange.getDataSize() - 4U,
+                                    HasBoundedValidateFromBuf<T>());
   }
 
   template <class T>
