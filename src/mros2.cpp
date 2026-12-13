@@ -538,11 +538,13 @@ namespace mros2
       inactive.topic_name = topic_name;
       return inactive;
     }
-    // No history capacity to check: a Reader keeps no history of its own.
-    if (!QoSPolicy::validate(qos))
+    // There is no history capacity to check, because a Reader keeps no
+    // history. validate_reader() rejects the Resource Limits that the Reader
+    // cannot enforce.
+    if (!QoSPolicy::validate_reader(qos))
     {
       MROS2_ERROR("[MROS2LIB] invalid subscriber QoS for %s: %s",
-                  topic_name.c_str(), QoSPolicy::validation_error(qos));
+                  topic_name.c_str(), QoSPolicy::reader_validation_error(qos));
       handle_fatal_error(ErrorCode::INVALID_QOS_PROFILE,
                         ("create_subscription:" + topic_name).c_str());
     }

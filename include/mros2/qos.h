@@ -270,6 +270,20 @@ public:
         return nullptr;
     }
 
+    // Subscriber profiles: a Reader keeps no history, so it does not enforce
+    // Resource Limits. Reject them instead of accepting and ignoring them.
+    static const char* reader_validation_error(const QoSProfile& qos) {
+        if (qos.max_samples != 0 || qos.max_bytes != 0) {
+            return "subscriber Resource Limits are not enforced: "
+                   "set max_samples and max_bytes to 0";
+        }
+        return validation_error(qos);
+    }
+
+    static bool validate_reader(const QoSProfile& qos) {
+        return reader_validation_error(qos) == nullptr;
+    }
+
     // Validate whether the QoS profile is supported by this implementation.
     static bool validate(
         const QoSProfile& qos, uint32_t physical_history_capacity = 0) {
