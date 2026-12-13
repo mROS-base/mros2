@@ -438,8 +438,21 @@ namespace mros2
     inlineBuffer[1] = 1; // CDR little-endian encapsulation header
     msg.copyToBuf(inlineBuffer.data() + 4);
     msg.memAlign(inlineBuffer.data() + 4);
+    const uint32_t written = msg.getTotalSize() + 4;
+    if (written > kInlineBufferSize)
+    {
+      // calcTotalSize() reported less than the message wrote, so the inline
+      // buffer has been overrun. Headers from older generators report 0;
+      // regenerate them with mros2_header_generator.
+      MROS2_ERROR("[MROS2LIB] publish(%s): wrote %u bytes, but "
+                  "calcTotalSize() reported %u",
+                  topic_name.c_str(), static_cast<unsigned>(written),
+                  static_cast<unsigned>(serializedSize));
+      handle_fatal_error(ErrorCode::INVALID_MESSAGE_SIZE,
+                         ("publish:" + topic_name).c_str());
+    }
     return writer->newChange(rtps::ChangeKind_t::ALIVE, inlineBuffer.data(),
-                             msg.getTotalSize() + 4) != nullptr;
+                             written) != nullptr;
   }
 
   bool Publisher::matched() const

@@ -133,12 +133,16 @@ public:
 
     for (int i = 0; i < arraySize; i++)
     {
+      // Serialize each element from its own start, as calcRawTotalSize()
+      // counts it. A count left over from an earlier publish would shift it.
+      {{def_data.typeName}}[i].cntPub = 0;
       tmpPub = {{def_data.typeName}}[i].copyToBuf(addrPtr);
       cntPub += tmpPub;
       addrPtr += tmpPub;
     }
 
     {% else %}
+    {{def_data.typeName}}.cntPub = 0;
     tmpPub = {{def_data.typeName}}.copyToBuf(addrPtr);
     cntPub += tmpPub;
     addrPtr += tmpPub;
@@ -357,7 +361,6 @@ public:
     {% for def_data in msg.def %}
     {% if def_data.isCustomType%}
     {% if def_data.isArray %}
-    {
     if (cntSub % 4 >0)
     {
       for (uint32_t i = 0; i < (4 - (cntSub % 4)); i++)
@@ -613,6 +616,13 @@ public:
       offset += length;
       return true;
     };
+    {%- set strings = namespace(found=false) %}
+    {%- for def_data in msg.def %}
+    {%- if def_data.cppType == "string" or def_data.cppType == "header" %}
+    {%- set strings.found = true %}
+    {%- endif %}
+    {%- endfor %}
+    {%- if strings.found %}
     // CDR string lengths count the terminating NUL; the application string
     // does not include it.
     auto applicationStringSize = [](const uint8_t *chars,
@@ -621,6 +631,7 @@ public:
       return wireSize > 0 && chars[wireSize - 1] == 0 ? wireSize - 1
                                                       : wireSize;
     };
+    {%- endif %}
 
     {% for def_data in msg.def %}
     {% if def_data.isCustomType %}
@@ -982,10 +993,65 @@ public:
     return cntPub;
   }
 
+  // Returns the number of bytes copyToBuf() writes, without the final
+  // padding. publish() uses it to choose between its 100-byte inline buffer
+  // and a buffer of exactly this size, so it must follow copyToBuf() field
+  // by field.
   uint32_t calcRawTotalSize()
   {
-    // TODO: store template code here
-    return 0;
+    uint32_t size = 0;
+    auto align = [&size](uint32_t boundary)
+    {
+      size += (boundary - size % boundary) % boundary;
+    };
+    {%for def_data in msg.def %}
+    {
+    {% if def_data.isCustomType %}
+    {% if def_data.isArray %}
+    align(4);
+    size += 4;
+    for (auto &element : {{def_data.typeName}})
+    {
+      size += element.calcRawTotalSize();
+    }
+    {% else %}
+    size += {{def_data.typeName}}.calcRawTotalSize();
+    {% endif %}
+    {% elif def_data.boundedArray %}
+    {% if def_data.size > 1 %}
+    align({{def_data.size}});
+    {% endif %}
+    size += {{def_data.boundedArray}} * {{def_data.size}};
+    {% elif def_data.isArray %}
+    align(4);
+    size += 4;
+    {% if def_data.cppType == "string" %}
+    for (const auto &element : {{def_data.typeName}})
+    {
+      align(4);
+      size += 4 + element.size() + 1U;
+    }
+    {% else %}
+    {% if def_data.size == 8 %}
+    align(8);
+    {% endif %}
+    size += {{def_data.typeName}}.size() * {{def_data.size}};
+    {% endif %}
+    {% elif def_data.cppType == "string" %}
+    align(4);
+    size += 4 + {{def_data.typeName}}.size() + 1U;
+    {% elif def_data.cppType == "header" %}
+    align(4);
+    size += 4 + 4 + 4 + frame_id.size() + 1U;
+    {% else %}
+    {% if def_data.size > 1 %}
+    align({{def_data.size}});
+    {% endif %}
+    size += {{def_data.size}};
+    {% endif %}
+    }
+    {% endfor %}
+    return size;
   }
 
   uint32_t calcTotalSize()

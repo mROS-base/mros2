@@ -96,6 +96,7 @@ public:
     {
 
 
+    linear.cntPub = 0;
     tmpPub = linear.copyToBuf(addrPtr);
     cntPub += tmpPub;
     addrPtr += tmpPub;
@@ -106,6 +107,7 @@ public:
     {
 
 
+    angular.cntPub = 0;
     tmpPub = angular.copyToBuf(addrPtr);
     cntPub += tmpPub;
     addrPtr += tmpPub;
@@ -319,10 +321,35 @@ public:
     return cntPub;
   }
 
+  // Returns the number of bytes copyToBuf() writes, without the final
+  // padding. publish() uses it to choose between its 100-byte inline buffer
+  // and a buffer of exactly this size, so it must follow copyToBuf() field
+  // by field.
   uint32_t calcRawTotalSize()
   {
-    // TODO: store template code here
-    return 0;
+    uint32_t size = 0;
+    auto align = [&size](uint32_t boundary)
+    {
+      size += (boundary - size % boundary) % boundary;
+    };
+
+    {
+
+
+    size += linear.calcRawTotalSize();
+
+
+    }
+
+    {
+
+
+    size += angular.calcRawTotalSize();
+
+
+    }
+
+    return size;
   }
 
   uint32_t calcTotalSize()

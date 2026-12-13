@@ -435,10 +435,55 @@ public:
     return cntPub;
   }
 
+  // Returns the number of bytes copyToBuf() writes, without the final
+  // padding. publish() uses it to choose between its 100-byte inline buffer
+  // and a buffer of exactly this size, so it must follow copyToBuf() field
+  // by field.
   uint32_t calcRawTotalSize()
   {
-    // TODO: store template code here
-    return 0;
+    uint32_t size = 0;
+    auto align = [&size](uint32_t boundary)
+    {
+      size += (boundary - size % boundary) % boundary;
+    };
+
+    {
+
+
+    align(8);
+
+    size += 8;
+
+    }
+
+    {
+
+
+    align(8);
+
+    size += 8;
+
+    }
+
+    {
+
+
+    align(8);
+
+    size += 8;
+
+    }
+
+    {
+
+
+    align(8);
+
+    size += 8;
+
+    }
+
+    return size;
   }
 
   uint32_t calcTotalSize()
