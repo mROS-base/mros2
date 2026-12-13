@@ -194,6 +194,21 @@ struct QoSProfile {
 
 // QoS validation and compatibility checks.
 class QoSPolicy {
+    // An infinite request accepts any offer; an infinite offer meets only an
+    // infinite request; otherwise the offer must not be longer.
+    static bool offeredDurationCompatible(const Duration& offered,
+                                          const Duration& requested) {
+        if (requested.is_infinite()) {
+            return true;
+        }
+        if (offered.is_infinite()) {
+            return false;
+        }
+        return offered.sec < requested.sec ||
+               (offered.sec == requested.sec &&
+                offered.nanosec <= requested.nanosec);
+    }
+
 public:
     // Compile-time Writer capacities are represented by uint8_t in embeddedRTPS.
     static constexpr uint32_t MAX_REPRESENTABLE_HISTORY_DEPTH = UINT8_MAX;
@@ -306,6 +321,14 @@ public:
         // A TRANSIENT_LOCAL subscriber cannot accept a VOLATILE publisher.
         if (requested.durability == rtps::DurabilityKind_t::TRANSIENT_LOCAL &&
             offered.durability == rtps::DurabilityKind_t::VOLATILE) {
+            return false;
+        }
+
+        // Deadline and Liveliness lease: the offered duration must not be
+        // longer than the requested one.
+        if (!offeredDurationCompatible(offered.deadline, requested.deadline) ||
+            !offeredDurationCompatible(offered.liveliness_lease_duration,
+                                       requested.liveliness_lease_duration)) {
             return false;
         }
 
