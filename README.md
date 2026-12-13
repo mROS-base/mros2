@@ -30,6 +30,21 @@ Here are the functionalities that mROS 2 offers for you, and current limitations
   - Please let us know if you want to use them as soon as possible. We can consider raising the priority of these supports.
 - mros2 node name cannot be observed from ROS 2 host (see [Issue#44](https://github.com/mROS-base/mros2/issues/44))
 
+## QoS
+
+From v0.6.0, `create_publisher()` and `create_subscription()` take a `mros2::QoSProfile` (Reliability, Durability, History, Deadline, Lifespan, Liveliness and Resource Limits), and endpoints match by QoS as in DDS.
+
+```cpp
+// Reliable, keep last 10: the same as rclcpp's create_publisher(topic, 10)
+mros2::Publisher pub = node.create_publisher<std_msgs::msg::String>("to_linux", mros2::QoSProfile(10));
+// Best Effort: receives from Best Effort and Reliable publishers
+mros2::Subscriber sub = node.create_subscription<std_msgs::msg::String>("to_stm", mros2::QoSProfile::best_effort(), callback);
+```
+
+**Upgrading from v0.5.x:** integer depth calls such as `create_subscription<T>("topic", 10, cb)` still compile, but they now create **Reliable** endpoints (v0.5.x created Best Effort ones and ignored the depth). A Reliable subscription does not receive from a Best Effort publisher, such as one using `rclcpp::SensorDataQoS()`; pass `mros2::QoSProfile::best_effort()` to keep receiving. Also regenerate custom message headers with `mros2_header_generator`. v0.6.0 needs C++17.
+
+See [docs/qos.md](docs/qos.md) for the supported policies, matching rules and the full migration guide.
+
 ## Supported platform
 
 Since this repository itself only maintains the communication layer of mROS 2, we also publish the implementation on the embedded board using this layer and the embedded kernel.
