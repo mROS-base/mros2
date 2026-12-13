@@ -78,6 +78,21 @@ namespace mros2
     return true;
   }
 
+
+  // The payload check that the Reader runs for a T subscription before the
+  // application callback. The payload must start with a little-endian CDR
+  // encapsulation header, followed by a body that T's validator accepts (a
+  // legacy header has no validator).
+  template <class T>
+  bool validateSerializedPayload(const uint8_t *data, uint32_t size)
+  {
+    if (data == nullptr || size < 4 || data[0] != 0 || data[1] != 1) {
+      return false;
+    }
+    return validateMessageBuffer<T>(data + 4, size - 4U,
+                                    HasBoundedValidateFromBuf<T>());
+  }
+
 } // namespace mros2
 
 #endif // MROS2_MESSAGE_DECODE_H

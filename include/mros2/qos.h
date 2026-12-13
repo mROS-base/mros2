@@ -285,6 +285,18 @@ public:
         return nullptr;
     }
 
+    // Capacity of the RTPS history that a publisher with this profile uses:
+    // a Reliable writer uses the stateful history and a Best Effort writer
+    // the stateless one. create_publisher() validates the profile against
+    // this capacity.
+    static uint32_t writer_history_capacity(const QoSProfile& qos,
+                                            uint32_t stateful_capacity,
+                                            uint32_t stateless_capacity) {
+        return qos.reliability == rtps::ReliabilityKind_t::RELIABLE
+                   ? stateful_capacity
+                   : stateless_capacity;
+    }
+
     // Subscriber profiles: a Reader keeps no history, so it does not enforce
     // Resource Limits. Reject them instead of accepting and ignoring them.
     static const char* reader_validation_error(const QoSProfile& qos) {

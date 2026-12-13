@@ -291,9 +291,9 @@ namespace mros2
       return inactive;
     }
     const uint32_t physical_history_capacity =
-        qos.reliability == rtps::ReliabilityKind_t::RELIABLE
-            ? rtps::Config::HISTORY_SIZE_STATEFUL
-            : rtps::Config::HISTORY_SIZE_STATELESS;
+        QoSPolicy::writer_history_capacity(qos,
+                                           rtps::Config::HISTORY_SIZE_STATEFUL,
+                                           rtps::Config::HISTORY_SIZE_STATELESS);
     if (!QoSPolicy::validate(qos, physical_history_capacity))
     {
       MROS2_ERROR("[MROS2LIB] invalid publisher QoS for %s: %s",
@@ -681,15 +681,9 @@ namespace mros2
   bool Subscriber::payload_validator(
       void *callee, const rtps::ReaderCacheChange &cacheChange)
   {
-    if (callee == nullptr || cacheChange.getData() == nullptr ||
-        cacheChange.getDataSize() < 4 ||
-        cacheChange.getData()[0] != 0 ||
-        cacheChange.getData()[1] != 1) {
-      return false;
-    }
-    return validateMessageBuffer<T>(cacheChange.getData() + 4,
-                                    cacheChange.getDataSize() - 4U,
-                                    HasBoundedValidateFromBuf<T>());
+    return callee != nullptr &&
+           validateSerializedPayload<T>(cacheChange.getData(),
+                                        cacheChange.getDataSize());
   }
 
   template <class T>
