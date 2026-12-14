@@ -381,6 +381,21 @@ namespace mros2
 
     constexpr size_t kInlineBufferSize = 100;
     const uint32_t serializedSize = msg.calcTotalSize();
+    if (serializedSize <= 4)
+    {
+      // A header from an older mros2_header_generator reports no payload
+      // size, so publish() cannot know whether the sample fits before it is
+      // written. Warn once per message type.
+      static std::atomic<bool> warned{false};
+      if (!warned.exchange(true))
+      {
+        MROS2_ERROR("[MROS2LIB] publish(%s): the message header reports no "
+                    "size; regenerate it with mros2_header_generator. A "
+                    "sample larger than %u bytes stops the program.",
+                    topic_name.c_str(),
+                    static_cast<unsigned>(kInlineBufferSize - 4));
+      }
+    }
     if (kInlineBufferSize < serializedSize)
     {
       if (!rtps::fragmentedPublicationValid(true, serializedSize)) {

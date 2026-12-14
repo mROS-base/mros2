@@ -134,8 +134,9 @@ public:
 
   FragCopyReturnType copyToFragBuf(uint8_t *addrPtr, uint32_t size)
   {
-    // TODO: update so as to be treated
-    // as a part of fragmented messages.
+    // Unused: publish() serializes a sample that does not fit its inline
+    // buffer in one pass with copyToBuf() (see mros2/serialized_sample.h).
+    // Kept for source compatibility.
     return {false, 0};
   }
 
