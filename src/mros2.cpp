@@ -41,10 +41,16 @@ namespace mros2
   std::atomic<rtps::Writer *> pub_ptr{nullptr};
   std::atomic<rtps::Reader *> sub_ptr{nullptr};
 
+  // Incremented by shutdown(). Callbacks and publishers remember the
+  // generation they were created in and stay inactive after a shutdown(),
+  // even if a node is created again and the callback gate reopens.
+  std::atomic<uint32_t> node_generation{0};
+
   struct SubscribeDataType
   {
     std::array<uint8_t, sizeof(void (*)())> callbackBytes{};
     bool hasCallback = false;
+    uint32_t generation = 0;
   };
   constexpr size_t MAX_SUBSCRIBER_CALLBACK_SLOTS =
       rtps::Config::NUM_STATEFUL_READERS +
@@ -64,6 +70,7 @@ namespace mros2
   {
     void (*callback)(void *) = nullptr;
     void *arg = nullptr;
+    uint32_t generation = 0;
   };
   constexpr size_t MAX_QOS_EVENT_CALLBACKS = 16;
   std::array<QosEventCallback, MAX_QOS_EVENT_CALLBACKS> qos_event_callbacks{};
@@ -73,7 +80,8 @@ namespace mros2
   {
     const QosEventCallback *event = static_cast<QosEventCallback *>(args);
     CallbackGateScope scope(application_callback_gate);
-    if (!scope.entered() || event == nullptr || event->callback == nullptr) {
+    if (!scope.entered() || event == nullptr || event->callback == nullptr ||
+        event->generation != node_generation.load()) {
       return;
     }
     event->callback(event->arg);
@@ -98,6 +106,7 @@ namespace mros2
     }
     qos_event_callbacks[slot].callback = callback;
     qos_event_callbacks[slot].arg = arg;
+    qos_event_callbacks[slot].generation = node_generation.load();
     registerOnEndpoint(qosEventTrampoline, &qos_event_callbacks[slot]);
     return true;
   }
@@ -223,6 +232,7 @@ namespace mros2
 
     // 1. No new endpoints, publishes or subscription lookups.
     completeNodeInit = false;
+    ++node_generation;
     part_ptr = nullptr;
     pub_ptr = nullptr;
     sub_ptr = nullptr;
@@ -267,7 +277,7 @@ namespace mros2
       MROS2_ERROR("[MROS2LIB] ERROR: create_node() failed");
       handle_fatal_error(ErrorCode::NODE_CREATION_FAILED, "create_node");
     }
-    // Callbacks of endpoints created on this node may run again.
+    // Let the callbacks of endpoints created on this node run.
     application_callback_gate.open();
     completeNodeInit = true;
 
@@ -339,6 +349,7 @@ namespace mros2
     Publisher pub;
     pub_ptr = writer;
     pub.writer_ = writer;
+    pub.generation_ = node_generation.load();
     pub.topic_name = topic_name;
 
     // Apply full QoS settings to the writer
@@ -363,7 +374,8 @@ namespace mros2
   bool Publisher::publish(T &msg)
   {
     rtps::Writer *const writer = writer_;
-    if (writer == nullptr || !completeNodeInit.load()) {
+    if (writer == nullptr || !completeNodeInit.load() ||
+        generation_ != node_generation.load()) {
       return false;
     }
 
@@ -562,6 +574,7 @@ namespace mros2
         "subscriber callback slot cannot represent this function pointer");
     std::memcpy(
         callback_data->callbackBytes.data(), &fp, sizeof(fp));
+    callback_data->generation = node_generation.load();
     callback_data->hasCallback = true;
 
     // Create the reader with the full QoS profile.
@@ -701,7 +714,7 @@ namespace mros2
       return;
     }
     SubscribeDataType *sub = static_cast<SubscribeDataType *>(callee);
-    if (!sub->hasCallback) {
+    if (!sub->hasCallback || sub->generation != node_generation.load()) {
       return;
     }
 

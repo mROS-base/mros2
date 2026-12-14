@@ -126,6 +126,7 @@ namespace mros2
   private:
     friend class Node;
     rtps::Writer *writer_ = nullptr;
+    uint32_t generation_ = 0;  // node generation it was created in
   };
 
   class Subscriber
@@ -201,6 +202,10 @@ namespace mros2
   uint32_t subscriber_liveliness_lost_count();
   uint32_t subscriber_liveliness_recovered_count();
   void subscriber_check_liveliness();
+  // QoS event callbacks of the publisher or subscription created last.
+  // Each call with a non-null callback takes one of 16 slots. Slots are not
+  // reused, and a call returns false when none are left. A null callback
+  // removes the endpoint's callback.
   bool register_publisher_deadline_missed_callback(void (*cb)(void *),
                                                     void *arg);
   bool register_subscriber_deadline_missed_callback(void (*cb)(void *),

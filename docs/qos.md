@@ -147,7 +147,10 @@ Deadline and Liveliness events can be observed with
 `register_publisher_deadline_missed_callback()`,
 `register_subscriber_deadline_missed_callback()`,
 `register_subscriber_liveliness_lost_callback()` and
-`register_subscriber_liveliness_recovered_callback()`.
+`register_subscriber_liveliness_recovered_callback()`. Each applies to the
+publisher or subscription created last. Each call with a non-null callback
+takes one of 16 slots. Slots are not reused, and a call returns false when none
+are left. A null callback removes the endpoint's callback.
 
 ## Matching rules
 
@@ -180,4 +183,7 @@ callback is running, except a callback that called `shutdown()` itself. After
 it returns, the application may release the state its callbacks use. Creating
 an endpoint after `shutdown()` logs an error and returns an endpoint that
 publishes nothing and receives nothing. `publish()` returns false after
-`shutdown()`, also for a publisher created before it.
+`shutdown()`, also for a publisher created before it. The callbacks and
+publishers of a shut-down node stay inactive, even if a node is created again. With the default
+configurations (one participant) a node cannot be created again after
+`shutdown()`: restart the board instead.
