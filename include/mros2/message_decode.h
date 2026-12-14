@@ -8,10 +8,11 @@
 namespace mros2
 {
 
-  // C++14: std::void_t is C++17, and so is if constexpr. The bounded and
-  // legacy decoders are chosen by overload on std::true_type /
-  // std::false_type, so only the selected call is instantiated and a message
-  // that has only one of the two decoders still compiles.
+  // The bounded or legacy decoder is selected by overloading on
+  // std::true_type and std::false_type, so only the selected call is
+  // instantiated and a message that has only one of the two decoders still
+  // compiles. This header does not need C++17 (no std::void_t or
+  // if constexpr), although mros2 as a whole does.
   template <class...>
   struct MakeVoid
   {

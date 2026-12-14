@@ -26,6 +26,7 @@ Here are the functionalities that mROS 2 offers for you, and current limitations
     - Please check [#generating-header-files-for-custom-msgtypes](https://github.com/mROS-base/mros2#generating-header-files-for-custom-msgtypes) for more details.
     - Fragmented message types (that exceed one packet) are experimentally supported. See [PR#36](https://github.com/mROS-base/mros2/pull/36) for more details.
     - We think variable-length types cannot be handled, probably due to the limitation of lwIP.
+- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it, and a build with an older standard stops with an error.
 - Service, Actions, and Parameters are not supported
   - Please let us know if you want to use them as soon as possible. We can consider raising the priority of these supports.
 - mros2 node name cannot be observed from ROS 2 host (see [Issue#44](https://github.com/mROS-base/mros2/issues/44))

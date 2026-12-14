@@ -1,6 +1,10 @@
 #ifndef MROS2_MROS2_H
 #define MROS2_MROS2_H
 
+#if defined(__cplusplus) && __cplusplus < 201703L
+#error "mros2 and embeddedRTPS need C++17"
+#endif
+
 #include <string>
 #include "rtps/rtps.h"
 #ifndef __MBED__

@@ -121,7 +121,8 @@ The headers bundled with mros2 (`std_msgs`, `geometry_msgs`,
 
 ### Other changes
 
-- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it; ESP-IDF and the POSIX build already use a newer standard.
+- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it,
+  and `mros2.h` stops the build with an error under an older standard.
 - `shutdown()` stops every subscription callback and waits for those already
   running; see [Shutdown](#shutdown).
 - Subscriptions reject nonzero `max_samples` and `max_bytes`: a Reader keeps no
