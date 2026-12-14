@@ -319,7 +319,9 @@ public:
 
     // Check whether two QoS profiles are compatible under DDS rules.
     static bool is_compatible(const QoSProfile& offered, const QoSProfile& requested) {
-        if (!validate(offered) || !validate(requested)) {
+        // The requested profile belongs to a subscription, so it is checked
+        // the way create_subscription() checks it.
+        if (!validate(offered) || !validate_reader(requested)) {
             return false;
         }
         // Reliability compatibility rule:
