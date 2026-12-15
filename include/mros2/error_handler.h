@@ -21,9 +21,7 @@ enum class ErrorCode {
     WRITER_CREATION_FAILED = 3,
     READER_CREATION_FAILED = 4,
     TRANSPORT_ERROR = 5,
-    RESOURCE_EXHAUSTED = 6,
-    // A message serialized to more bytes than its calcTotalSize().
-    INVALID_MESSAGE_SIZE = 7
+    RESOURCE_EXHAUSTED = 6
 };
 
 // Fatal error handler for unrecoverable errors. Logs the error, then restarts

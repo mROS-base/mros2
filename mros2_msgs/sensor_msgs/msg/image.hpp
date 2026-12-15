@@ -144,6 +144,77 @@ public:
     return cntPub;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than capacity bytes. Returns false
+  // if the sample does not fit. publish() requires it.
+  bool serializeRawTo(uint8_t *addrPtr, uint32_t capacity,
+                      uint32_t &written) const
+  {
+    if (addrPtr == nullptr)
+    {
+      return false;
+    }
+    uint32_t offset = 0;
+    // offset never exceeds capacity, so capacity - offset is the room left.
+    auto align = [&](uint32_t boundary) -> bool
+    {
+      const uint32_t padding = (boundary - offset % boundary) % boundary;
+      if (padding > capacity - offset)
+      {
+        return false;
+      }
+      memset(addrPtr + offset, 0, padding);
+      offset += padding;
+      return true;
+    };
+    auto put = [&](const void *source, uint32_t length) -> bool
+    {
+      if (length > capacity - offset)
+      {
+        return false;
+      }
+      if (length > 0)
+      {
+        memcpy(addrPtr + offset, source, length);
+      }
+      offset += length;
+      return true;
+    };
+    // A length must fit the 32-bit CDR length field.
+    auto fitsLength = [](uint64_t length) -> bool
+    {
+      return length < 0xFFFFFFFFULL;
+    };
+    auto putString = [&](const std::string &value) -> bool
+    {
+      if (!fitsLength(value.size()))
+      {
+        return false;
+      }
+      const uint32_t wireSize = static_cast<uint32_t>(value.size()) + 1U;
+      return align(4) && put(&wireSize, sizeof(wireSize)) &&
+             put(value.c_str(), wireSize);
+    };
+
+    if (!fitsLength(data.size()))
+    {
+      return false;
+    }
+    const uint32_t dataSize = static_cast<uint32_t>(data.size());
+    if (!align(4) || !put(&sec, sizeof(sec)) ||
+        !put(&nanosec, sizeof(nanosec)) || !putString(frame_id) ||
+        !align(4) || !put(&height, sizeof(height)) ||
+        !put(&width, sizeof(width)) || !putString(encoding) ||
+        !put(&is_bigendian, sizeof(is_bigendian)) || !align(4) ||
+        !put(&step, sizeof(step)) || !align(4) ||
+        !put(&dataSize, sizeof(dataSize)) || !put(data.data(), dataSize))
+    {
+      return false;
+    }
+    written = offset;
+    return true;
+  }
+
   // Preserved only as a readable record of the pre-hardening generator output.
   uint32_t copyToBufLegacy(uint8_t *addrPtr)
   {

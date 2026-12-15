@@ -88,15 +88,22 @@ namespace mros2
     std::string topic_name;
     // Returns true only when the local RTPS Writer accepts the sample.
     // It does not mean that a remote reader received it. publish() returns
-    // false in three cases:
+    // false in five cases:
     //  - the publisher is inactive: shutdown() has been called, or it was
     //    created after shutdown().
+    //  - the message header has no serializeRawTo() (an older
+    //    mros2_header_generator, or written by hand), or the message type
+    //    has no fields. Nothing is written; publish() logs an error once.
     //  - publish() could not allocate the buffer for a sample larger than
     //    the 100-byte inline buffer. Such a sample is serialized in full
     //    before it is handed to the writer, which keeps the buffer for
     //    fragmentation and retransmission. The failure happens before the
     //    sample reaches the writer, so no publisher counter changes;
     //    publish() logs an error.
+    //  - the message does not serialize to the size calcTotalSize()
+    //    reports, which means the header was edited by hand.
+    //    serializeRawTo() stops at the end of the buffer, so nothing is
+    //    written past it; publish() logs an error.
     //  - the writer rejected it (history, Resource Limits or its own
     //    allocation); see the counters below.
     template <class T>

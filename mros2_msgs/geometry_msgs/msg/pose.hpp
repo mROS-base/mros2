@@ -119,6 +119,95 @@ public:
     return cntPub;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than wireCapacity bytes. Returns
+  // false if the sample does not fit. publish() requires it.
+  // Locals are camelCase and fields are reached through this->, so a field
+  // name (ROS 2 field names are lower case) never hides one or the other.
+  bool serializeRawTo(uint8_t *wireBuffer, uint32_t wireCapacity,
+                      uint32_t &wireWritten) const
+  {
+    if (wireBuffer == nullptr)
+    {
+      return false;
+    }
+    uint32_t wireOffset = 0;
+    // wireOffset never exceeds wireCapacity, so their difference is the
+    // room left.
+    auto alignTo = [&](uint32_t alignBoundary) -> bool
+    {
+      const uint32_t padBytes = (alignBoundary - wireOffset % alignBoundary) %
+                              alignBoundary;
+      if (padBytes > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      memset(wireBuffer + wireOffset, 0, padBytes);
+      wireOffset += padBytes;
+      return true;
+    };
+    auto putBytes = [&](const void *sourceBytes, uint64_t byteCount) -> bool
+    {
+      if (byteCount > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      if (byteCount > 0)
+      {
+        memcpy(wireBuffer + wireOffset, sourceBytes,
+               static_cast<size_t>(byteCount));
+      }
+      wireOffset += static_cast<uint32_t>(byteCount);
+      return true;
+    };
+    // A length must fit the 32-bit CDR length field.
+    auto fitsLength = [](uint64_t byteCount) -> bool
+    {
+      return byteCount < 0xFFFFFFFFULL;
+    };
+    // A message made only of nested messages uses none of these.
+    (void)alignTo;
+    (void)putBytes;
+    (void)fitsLength;
+
+
+
+
+    {
+      uint32_t nestedBytes = 0;
+      if (!this->position.serializeRawTo(
+              wireBuffer + wireOffset, wireCapacity - wireOffset,
+              nestedBytes) ||
+          nestedBytes > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      wireOffset += nestedBytes;
+    }
+
+
+
+
+
+    {
+      uint32_t nestedBytes = 0;
+      if (!this->orientation.serializeRawTo(
+              wireBuffer + wireOffset, wireCapacity - wireOffset,
+              nestedBytes) ||
+          nestedBytes > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      wireOffset += nestedBytes;
+    }
+
+
+
+
+    wireWritten = wireOffset;
+    return true;
+  }
+
   uint32_t copyFromBuf(const uint8_t *addrPtr)
   {
     uint32_t tmpSub = 0;
@@ -258,7 +347,7 @@ public:
 
     {
       uint32_t nestedBytes = 0;
-      if (!position.boundedSizeFromBuf(
+      if (!this->position.boundedSizeFromBuf(
               addrPtr + offset, availableBytes - offset, nestedBytes) ||
           !skip(nestedBytes))
       {
@@ -272,7 +361,7 @@ public:
 
     {
       uint32_t nestedBytes = 0;
-      if (!orientation.boundedSizeFromBuf(
+      if (!this->orientation.boundedSizeFromBuf(
               addrPtr + offset, availableBytes - offset, nestedBytes) ||
           !skip(nestedBytes))
       {
@@ -327,16 +416,19 @@ public:
   // by field.
   uint32_t calcRawTotalSize()
   {
-    uint32_t size = 0;
-    auto align = [&size](uint32_t boundary)
+    // Locals are camelCase and fields are reached through this->, so a field
+    // name (ROS 2 field names are lower case) never hides one or the other.
+    uint32_t rawSize = 0;
+    auto alignRaw = [&rawSize](uint32_t alignBoundary)
     {
-      size += (boundary - size % boundary) % boundary;
+      rawSize += (alignBoundary - rawSize % alignBoundary) % alignBoundary;
     };
+    (void)alignRaw;
 
     {
 
 
-    size += position.calcRawTotalSize();
+    rawSize += this->position.calcRawTotalSize();
 
 
     }
@@ -344,12 +436,12 @@ public:
     {
 
 
-    size += orientation.calcRawTotalSize();
+    rawSize += this->orientation.calcRawTotalSize();
 
 
     }
 
-    return size;
+    return rawSize;
   }
 
   uint32_t calcTotalSize()

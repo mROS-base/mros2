@@ -21,6 +21,21 @@ public:
     cntPub += 2;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than capacity bytes. Returns false
+  // if the sample does not fit. publish() requires it.
+  bool serializeRawTo(uint8_t *addrPtr, uint32_t capacity,
+                      uint32_t &written) const
+  {
+    if (addrPtr == nullptr || capacity < 2)
+    {
+      return false;
+    }
+    memcpy(addrPtr, &data, 2);
+    written = 2;
+    return true;
+  }
+
   void copyFromBuf(const uint8_t *addrPtr)
   {
     memcpy(&data, addrPtr, 2);

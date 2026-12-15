@@ -352,6 +352,174 @@ public:
     return cntPub;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than wireCapacity bytes. Returns
+  // false if the sample does not fit. publish() requires it.
+  // Locals are camelCase and fields are reached through this->, so a field
+  // name (ROS 2 field names are lower case) never hides one or the other.
+  bool serializeRawTo(uint8_t *wireBuffer, uint32_t wireCapacity,
+                      uint32_t &wireWritten) const
+  {
+    if (wireBuffer == nullptr)
+    {
+      return false;
+    }
+    uint32_t wireOffset = 0;
+    // wireOffset never exceeds wireCapacity, so their difference is the
+    // room left.
+    auto alignTo = [&](uint32_t alignBoundary) -> bool
+    {
+      const uint32_t padBytes = (alignBoundary - wireOffset % alignBoundary) %
+                              alignBoundary;
+      if (padBytes > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      memset(wireBuffer + wireOffset, 0, padBytes);
+      wireOffset += padBytes;
+      return true;
+    };
+    auto putBytes = [&](const void *sourceBytes, uint64_t byteCount) -> bool
+    {
+      if (byteCount > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      if (byteCount > 0)
+      {
+        memcpy(wireBuffer + wireOffset, sourceBytes,
+               static_cast<size_t>(byteCount));
+      }
+      wireOffset += static_cast<uint32_t>(byteCount);
+      return true;
+    };
+    // A length must fit the 32-bit CDR length field.
+    auto fitsLength = [](uint64_t byteCount) -> bool
+    {
+      return byteCount < 0xFFFFFFFFULL;
+    };
+    // A message made only of nested messages uses none of these.
+    (void)alignTo;
+    (void)putBytes;
+    (void)fitsLength;
+    {%- set strings = namespace(found=false) %}
+    {%- for def_data in msg.def %}
+    {%- if def_data.cppType == "string" or def_data.cppType == "header" %}
+    {%- set strings.found = true %}
+    {%- endif %}
+    {%- endfor %}
+    {%- if strings.found %}
+    // The CDR length counts the terminating NUL, which c_str() supplies.
+    auto putString = [&](const string &textValue) -> bool
+    {
+      if (!fitsLength(textValue.size()))
+      {
+        return false;
+      }
+      const uint32_t wireSize = static_cast<uint32_t>(textValue.size()) + 1U;
+      return alignTo(4) && putBytes(&wireSize, sizeof(wireSize)) &&
+             putBytes(textValue.c_str(), wireSize);
+    };
+    {%- endif %}
+
+    {% for def_data in msg.def %}
+    {% if def_data.isCustomType %}
+    {% if def_data.isArray %}
+    {
+      if (!fitsLength(this->{{def_data.typeName}}.size()))
+      {
+        return false;
+      }
+      const uint32_t itemCount =
+          static_cast<uint32_t>(this->{{def_data.typeName}}.size());
+      if (!alignTo(4) || !putBytes(&itemCount, sizeof(itemCount)))
+      {
+        return false;
+      }
+      for (const auto &nestedItem : this->{{def_data.typeName}})
+      {
+        uint32_t nestedBytes = 0;
+        if (!nestedItem.serializeRawTo(wireBuffer + wireOffset,
+                                       wireCapacity - wireOffset,
+                                       nestedBytes) ||
+            nestedBytes > wireCapacity - wireOffset)
+        {
+          return false;
+        }
+        wireOffset += nestedBytes;
+      }
+    }
+    {% else %}
+    {
+      uint32_t nestedBytes = 0;
+      if (!this->{{def_data.typeName}}.serializeRawTo(
+              wireBuffer + wireOffset, wireCapacity - wireOffset,
+              nestedBytes) ||
+          nestedBytes > wireCapacity - wireOffset)
+      {
+        return false;
+      }
+      wireOffset += nestedBytes;
+    }
+    {% endif %}
+    {% elif def_data.boundedArray %}
+    if ({% if def_data.size > 1 %}!alignTo({{def_data.size}}) || {% endif %}!putBytes(this->{{def_data.typeName}}.data(),
+            static_cast<uint64_t>({{def_data.boundedArray}}) * {{def_data.size}}))
+    {
+      return false;
+    }
+    {% elif def_data.isArray %}
+    {
+      if (!fitsLength(this->{{def_data.typeName}}.size()))
+      {
+        return false;
+      }
+      const uint32_t itemCount =
+          static_cast<uint32_t>(this->{{def_data.typeName}}.size());
+      if (!alignTo(4) || !putBytes(&itemCount, sizeof(itemCount)))
+      {
+        return false;
+      }
+      {% if def_data.cppType == "string" %}
+      for (const auto &textItem : this->{{def_data.typeName}})
+      {
+        if (!putString(textItem))
+        {
+          return false;
+        }
+      }
+      {% else %}
+      if ({% if def_data.size == 8 %}!alignTo(8) || {% endif %}!putBytes(this->{{def_data.typeName}}.data(),
+              static_cast<uint64_t>(itemCount) * {{def_data.size}}))
+      {
+        return false;
+      }
+      {% endif %}
+    }
+    {% elif def_data.cppType == "string" %}
+    if (!putString(this->{{def_data.typeName}}))
+    {
+      return false;
+    }
+    {% elif def_data.cppType == "header" %}
+    if (!alignTo(4) || !putBytes(&this->sec, sizeof(this->sec)) ||
+        !putBytes(&this->nanosec, sizeof(this->nanosec)) ||
+        !putString(this->frame_id))
+    {
+      return false;
+    }
+    {% else %}
+    if ({% if def_data.size > 1 %}!alignTo({{def_data.size}}) || {% endif %}!putBytes(&this->{{def_data.typeName}}, {{def_data.size}}))
+    {
+      return false;
+    }
+    {% endif %}
+    {% endfor %}
+
+    wireWritten = wireOffset;
+    return true;
+  }
+
   uint32_t copyFromBuf(const uint8_t *addrPtr)
   {
     uint32_t tmpSub = 0;
@@ -876,7 +1044,7 @@ public:
     {% else %}
     {
       uint32_t nestedBytes = 0;
-      if (!{{def_data.typeName}}.boundedSizeFromBuf(
+      if (!this->{{def_data.typeName}}.boundedSizeFromBuf(
               addrPtr + offset, availableBytes - offset, nestedBytes) ||
           !skip(nestedBytes))
       {
@@ -999,59 +1167,62 @@ public:
   // by field.
   uint32_t calcRawTotalSize()
   {
-    uint32_t size = 0;
-    auto align = [&size](uint32_t boundary)
+    // Locals are camelCase and fields are reached through this->, so a field
+    // name (ROS 2 field names are lower case) never hides one or the other.
+    uint32_t rawSize = 0;
+    auto alignRaw = [&rawSize](uint32_t alignBoundary)
     {
-      size += (boundary - size % boundary) % boundary;
+      rawSize += (alignBoundary - rawSize % alignBoundary) % alignBoundary;
     };
+    (void)alignRaw;
     {%for def_data in msg.def %}
     {
     {% if def_data.isCustomType %}
     {% if def_data.isArray %}
-    align(4);
-    size += 4;
-    for (auto &element : {{def_data.typeName}})
+    alignRaw(4);
+    rawSize += 4;
+    for (auto &nestedItem : this->{{def_data.typeName}})
     {
-      size += element.calcRawTotalSize();
+      rawSize += nestedItem.calcRawTotalSize();
     }
     {% else %}
-    size += {{def_data.typeName}}.calcRawTotalSize();
+    rawSize += this->{{def_data.typeName}}.calcRawTotalSize();
     {% endif %}
     {% elif def_data.boundedArray %}
     {% if def_data.size > 1 %}
-    align({{def_data.size}});
+    alignRaw({{def_data.size}});
     {% endif %}
-    size += {{def_data.boundedArray}} * {{def_data.size}};
+    rawSize += {{def_data.boundedArray}} * {{def_data.size}};
     {% elif def_data.isArray %}
-    align(4);
-    size += 4;
+    alignRaw(4);
+    rawSize += 4;
     {% if def_data.cppType == "string" %}
-    for (const auto &element : {{def_data.typeName}})
+    for (const auto &textItem : this->{{def_data.typeName}})
     {
-      align(4);
-      size += 4 + element.size() + 1U;
+      alignRaw(4);
+      rawSize += 4 + textItem.size() + 1U;
     }
     {% else %}
     {% if def_data.size == 8 %}
-    align(8);
+    alignRaw(8);
     {% endif %}
-    size += {{def_data.typeName}}.size() * {{def_data.size}};
+    rawSize += this->{{def_data.typeName}}.size() * {{def_data.size}};
     {% endif %}
     {% elif def_data.cppType == "string" %}
-    align(4);
-    size += 4 + {{def_data.typeName}}.size() + 1U;
+    alignRaw(4);
+    rawSize += 4 + this->{{def_data.typeName}}.size() + 1U;
     {% elif def_data.cppType == "header" %}
-    align(4);
-    size += 4 + 4 + 4 + frame_id.size() + 1U;
+    alignRaw(4);
+    rawSize += 4 + 4 + 4 + this->frame_id.size() + 1U;
     {% else %}
     {% if def_data.size > 1 %}
-    align({{def_data.size}});
+    alignRaw({{def_data.size}});
     {% endif %}
-    size += {{def_data.size}};
+    rawSize += {{def_data.size}};
     {% endif %}
     }
     {% endfor %}
-    return size;
+    return rawSize;
   }
 
   uint32_t calcTotalSize()

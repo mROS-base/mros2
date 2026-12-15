@@ -36,6 +36,31 @@ public:
     cntPub += pubSize;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than capacity bytes. Returns false
+  // if the sample does not fit. publish() requires it.
+  bool serializeRawTo(uint8_t *addrPtr, uint32_t capacity,
+                      uint32_t &written) const
+  {
+    if (static_cast<uint64_t>(frame_id.size()) >= 0xFFFFFFFFULL)
+    {
+      return false;
+    }
+    const uint32_t wireSize = static_cast<uint32_t>(frame_id.size()) + 1U;
+    const uint32_t fixed = 4 + 4 + sizeof(wireSize);
+    if (addrPtr == nullptr || capacity < fixed ||
+        wireSize > capacity - fixed)
+    {
+      return false;
+    }
+    memcpy(addrPtr, &sec, 4);
+    memcpy(addrPtr + 4, &nanosec, 4);
+    memcpy(addrPtr + 8, &wireSize, sizeof(wireSize));
+    memcpy(addrPtr + fixed, frame_id.c_str(), wireSize);
+    written = fixed + wireSize;
+    return true;
+  }
+
   void copyFromBuf(const uint8_t *addrPtr)
   {
     memcpy(&sec, addrPtr, 4);

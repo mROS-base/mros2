@@ -379,22 +379,40 @@ namespace mros2
       return false;
     }
 
+    if (!HasBoundedSerializer<T>::value)
+    {
+      // The header has no serializeRawTo(): it comes from an older
+      // mros2_header_generator or was written by hand. Its copyToBuf()
+      // writes without knowing how large the buffer is, so publishing it
+      // could write past the buffer. Publish nothing; report it once per
+      // message type.
+      static std::atomic<bool> reportedUnbounded{false};
+      if (!reportedUnbounded.exchange(true))
+      {
+        MROS2_ERROR("[MROS2LIB] publish(%s): the message header has no "
+                    "serializeRawTo(), so nothing is published; regenerate "
+                    "it with mros2_header_generator (see docs/qos.md)",
+                    topic_name.c_str());
+      }
+      return false;
+    }
+
     constexpr size_t kInlineBufferSize = 100;
     const uint32_t serializedSize = msg.calcTotalSize();
     if (serializedSize <= 4)
     {
-      // A header from an older mros2_header_generator reports no payload
-      // size, so publish() cannot know whether the sample fits before it is
-      // written. Warn once per message type.
-      static std::atomic<bool> warned{false};
-      if (!warned.exchange(true))
+      // No payload: a message type with no fields. ROS 2 serializes such a
+      // type with one placeholder byte, so peers could not decode an empty
+      // sample. Publish nothing; report it once per message type.
+      static std::atomic<bool> reportedEmpty{false};
+      if (!reportedEmpty.exchange(true))
       {
-        MROS2_ERROR("[MROS2LIB] publish(%s): the message header reports no "
-                    "size; regenerate it with mros2_header_generator. A "
-                    "sample larger than %u bytes stops the program.",
-                    topic_name.c_str(),
-                    static_cast<unsigned>(kInlineBufferSize - 4));
+        MROS2_ERROR("[MROS2LIB] publish(%s): the message has no payload, so "
+                    "nothing is published; a type with no fields needs a "
+                    "placeholder field (see docs/qos.md)",
+                    topic_name.c_str());
       }
+      return false;
     }
     if (kInlineBufferSize < serializedSize)
     {
@@ -434,20 +452,19 @@ namespace mros2
 
     std::array<uint8_t, kInlineBufferSize> inlineBuffer{};
     inlineBuffer[1] = 1; // CDR little-endian encapsulation header
-    msg.copyToBuf(inlineBuffer.data() + 4);
-    msg.memAlign(inlineBuffer.data() + 4);
-    const uint32_t written = msg.getTotalSize() + 4;
-    if (written > kInlineBufferSize)
+    const SerializedBody body = serializeBody(
+        msg, inlineBuffer.data() + 4, kInlineBufferSize - 4);
+    const uint32_t written = body.written + 4;
+    if (!body.fit || written != serializedSize)
     {
-      // calcTotalSize() reported less than the message wrote, so the inline
-      // buffer has been overrun. Headers from older generators report 0;
-      // regenerate them with mros2_header_generator.
-      MROS2_ERROR("[MROS2LIB] publish(%s): wrote %u bytes, but "
-                  "calcTotalSize() reported %u",
-                  topic_name.c_str(), static_cast<unsigned>(written),
-                  static_cast<unsigned>(serializedSize));
-      handle_fatal_error(ErrorCode::INVALID_MESSAGE_SIZE,
-                         ("publish:" + topic_name).c_str());
+      // calcTotalSize() and serializeRawTo() disagree, so the header was
+      // edited by hand. serializeRawTo() stopped at the end of the buffer;
+      // nothing is published.
+      MROS2_ERROR("[MROS2LIB] publish(%s): the message does not serialize "
+                  "to the %u bytes calcTotalSize() reported; nothing is "
+                  "published",
+                  topic_name.c_str(), static_cast<unsigned>(serializedSize));
+      return false;
     }
     return writer->newChange(rtps::ChangeKind_t::ALIVE, inlineBuffer.data(),
                              written) != nullptr;
