@@ -428,8 +428,8 @@ namespace mros2
       SerializedSample sample = SerializedSample::serialize(msg, serializedSize);
       if (!sample.valid()) {
         MROS2_ERROR("[MROS2LIB] publish(%s): could not serialize a %u-byte "
-                    "sample (no memory, or calcTotalSize() differs from the "
-                    "bytes written)",
+                    "sample (size too large to allocate, no memory, or "
+                    "calcTotalSize() differs from the bytes written)",
                     topic_name.c_str(), static_cast<unsigned>(serializedSize));
         return false;
       }

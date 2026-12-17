@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -75,6 +76,16 @@ SerializedBody serializeBody(const T &, uint8_t *, uint32_t, std::false_type)
 {
   return {false, 0};
 }
+
+// True if headerSize + size bytes can be requested from malloc() on a target
+// whose size_t is SizeT. On a 32-bit target such as the ESP32, a size close
+// to UINT32_MAX would otherwise wrap the sum around to a small request.
+template <class SizeT>
+constexpr bool allocationFits(std::size_t headerSize, uint32_t size)
+{
+  return headerSize <= std::numeric_limits<SizeT>::max() &&
+         size <= std::numeric_limits<SizeT>::max() - headerSize;
+}
 } // namespace detail
 
 // Serializes message into body, which holds capacity bytes, with
@@ -123,8 +134,9 @@ public:
   ~SerializedSample() { release(); }
 
   // Serializes message into a new stream of exactly serializedSize bytes
-  // (calcTotalSize()). The result is empty if the memory cannot be allocated
-  // or the message does not serialize to that size.
+  // (calcTotalSize()). The result is empty if serializedSize plus the block
+  // header does not fit in a size_t, the memory cannot be allocated, or the
+  // message does not serialize to that size.
   template <class T>
   static SerializedSample serialize(T &message, uint32_t serializedSize)
   {
@@ -199,6 +211,9 @@ private:
   static SerializedSample allocate(uint32_t size)
   {
     SerializedSample sample;
+    if (!detail::allocationFits<std::size_t>(sizeof(Block), size)) {
+      return sample;
+    }
     void *const memory = MROS2_SERIALIZED_SAMPLE_MALLOC(
         sizeof(Block) + static_cast<std::size_t>(size));
     if (memory == nullptr) {
