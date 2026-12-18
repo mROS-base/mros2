@@ -18,7 +18,7 @@ public:
 
   void copyToBuf(uint8_t *addrPtr)
   {
-    pubSize = data.size();
+    pubSize = data.size() + 1U;
     memcpy(addrPtr, &pubSize, 4);
     addrPtr += 4;
     cntPub += 4;
@@ -27,12 +27,67 @@ public:
     cntPub += pubSize;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than capacity bytes. Returns false
+  // if the sample does not fit. publish() requires it.
+  bool serializeRawTo(uint8_t *addrPtr, uint32_t capacity,
+                      uint32_t &written) const
+  {
+    if (static_cast<uint64_t>(data.size()) >= 0xFFFFFFFFULL)
+    {
+      return false;
+    }
+    const uint32_t wireSize = static_cast<uint32_t>(data.size()) + 1U;
+    if (addrPtr == nullptr || capacity < sizeof(wireSize) ||
+        wireSize > capacity - sizeof(wireSize))
+    {
+      return false;
+    }
+    memcpy(addrPtr, &wireSize, sizeof(wireSize));
+    memcpy(addrPtr + sizeof(wireSize), data.c_str(), wireSize);
+    written = sizeof(wireSize) + wireSize;
+    return true;
+  }
+
   void copyFromBuf(const uint8_t *addrPtr)
   {
     memcpy(&subSize, addrPtr, 4);
     addrPtr += 4;
-    data.resize(subSize);
-    memcpy(&data[0], addrPtr, subSize);
+    const uint32_t applicationSize =
+        subSize > 0 && addrPtr[subSize - 1] == 0 ? subSize - 1 : subSize;
+    data.assign(reinterpret_cast<const char *>(addrPtr), applicationSize);
+  }
+
+  bool copyFromBuf(const uint8_t *addrPtr, uint32_t availableBytes)
+  {
+    if (addrPtr == nullptr || availableBytes < sizeof(subSize)) {
+      return false;
+    }
+    uint32_t boundedSize = 0;
+    memcpy(&boundedSize, addrPtr, sizeof(boundedSize));
+    if (boundedSize > availableBytes - sizeof(boundedSize)) {
+      return false;
+    }
+    const uint8_t *stringData = addrPtr + sizeof(boundedSize);
+    const uint32_t applicationSize =
+        boundedSize > 0 && stringData[boundedSize - 1] == 0
+            ? boundedSize - 1
+            : boundedSize;
+    data.assign(
+        reinterpret_cast<const char *>(stringData), applicationSize);
+    subSize = boundedSize;
+    return true;
+  }
+
+  bool validateFromBuf(
+      const uint8_t *addrPtr, uint32_t availableBytes) const
+  {
+    if (addrPtr == nullptr || availableBytes < sizeof(uint32_t)) {
+      return false;
+    }
+    uint32_t boundedSize = 0;
+    memcpy(&boundedSize, addrPtr, sizeof(boundedSize));
+    return boundedSize <= availableBytes - sizeof(boundedSize);
   }
 
   void memAlign(uint8_t *addrPtr)
@@ -70,7 +125,7 @@ public:
   uint32_t calcRawTotalSize()
   {
     uint32_t tmp;
-    tmp = sizeof(uint32_t) + data.size();
+    tmp = sizeof(uint32_t) + data.size() + 1U;
     return tmp;
   }
 
@@ -84,7 +139,7 @@ public:
 
   FragCopyReturnType copyToFragBuf(uint8_t *addrPtr, uint32_t size)
   {
-    uint32_t pubStrSize = data.size();
+    uint32_t pubStrSize = data.size() + 1U;
     uint32_t cntLocalFrag = 0; // Countor of locallly fragmented data.
 
     if (cntPub < sizeof(uint32_t))

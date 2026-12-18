@@ -21,10 +21,41 @@ public:
     cntPub += 8;
   }
 
+  // Writes the bytes copyToBuf() writes, but checks the room left before
+  // each write, so it never writes more than capacity bytes. Returns false
+  // if the sample does not fit. publish() requires it.
+  bool serializeRawTo(uint8_t *addrPtr, uint32_t capacity,
+                      uint32_t &written) const
+  {
+    if (addrPtr == nullptr || capacity < 8)
+    {
+      return false;
+    }
+    memcpy(addrPtr, &data, 8);
+    written = 8;
+    return true;
+  }
+
   void copyFromBuf(const uint8_t *addrPtr)
   {
     memcpy(&data, addrPtr, 8);
     addrPtr += 8;
+  }
+
+  // Bounded decoding: a payload shorter than the value is rejected instead
+  // of read past its end.
+  bool copyFromBuf(const uint8_t *addrPtr, uint32_t availableBytes)
+  {
+    if (addrPtr == nullptr || availableBytes < sizeof(data)) {
+      return false;
+    }
+    memcpy(&data, addrPtr, sizeof(data));
+    return true;
+  }
+
+  bool validateFromBuf(const uint8_t *addrPtr, uint32_t availableBytes) const
+  {
+    return addrPtr != nullptr && availableBytes >= sizeof(data);
   }
 
   void memAlign(uint8_t *addrPtr)
