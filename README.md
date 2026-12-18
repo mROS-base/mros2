@@ -26,25 +26,11 @@ Here are the functionalities that mROS 2 offers for you, and current limitations
     - Please check [#generating-header-files-for-custom-msgtypes](https://github.com/mROS-base/mros2#generating-header-files-for-custom-msgtypes) for more details.
     - Fragmented message types (that exceed one packet) are experimentally supported. See [PR#36](https://github.com/mROS-base/mros2/pull/36) for more details.
     - We think variable-length types cannot be handled, probably due to the limitation of lwIP.
-- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it, and a build with an older standard stops with an error.
+  - From v0.6.0, `create_publisher()` and `create_subscription()` take a `mros2::QoSProfile` (Reliability, Durability, History, Deadline, Lifespan, Liveliness and Resource Limits), and endpoints match by QoS as in DDS. See [docs/qos.md](docs/qos.md) for the supported policies, matching rules and the migration guide.
 - Service, Actions, and Parameters are not supported
   - Please let us know if you want to use them as soon as possible. We can consider raising the priority of these supports.
 - mros2 node name cannot be observed from ROS 2 host (see [Issue#44](https://github.com/mROS-base/mros2/issues/44))
-
-## QoS
-
-From v0.6.0, `create_publisher()` and `create_subscription()` take a `mros2::QoSProfile` (Reliability, Durability, History, Deadline, Lifespan, Liveliness and Resource Limits), and endpoints match by QoS as in DDS.
-
-```cpp
-// Reliable, keep last 10: the same as rclcpp's create_publisher(topic, 10)
-mros2::Publisher pub = node.create_publisher<std_msgs::msg::String>("to_linux", mros2::QoSProfile(10));
-// Best Effort: receives from Best Effort and Reliable publishers
-mros2::Subscriber sub = node.create_subscription<std_msgs::msg::String>("to_stm", mros2::QoSProfile::best_effort(), callback);
-```
-
-**Upgrading from v0.5.x:** integer depth calls such as `create_subscription<T>("topic", 10, cb)` still compile, but they now create **Reliable** endpoints (v0.5.x created Best Effort ones and ignored the depth). A Reliable subscription does not receive from a Best Effort publisher, such as one using `rclcpp::SensorDataQoS()`; pass `mros2::QoSProfile::best_effort()` to keep receiving. Also regenerate custom message headers with `mros2_header_generator`. v0.6.0 needs C++17.
-
-See [docs/qos.md](docs/qos.md) for the supported policies, matching rules and the full migration guide.
+- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it, and a build with an older standard stops with an error.
 
 ## Supported platform
 
@@ -54,10 +40,10 @@ Please see each repository to learn how to use it.
 
 | name | kernel | board | support status |
 |:---|:---|:---|:---|
-| [mros2-asp3-f767zi](https://github.com/mROS-base/mros2-asp3-f767zi) | [TOPPERS/ASP3](https://www.toppers.jp/en/project.html) | [STM32 NUCLEO-F767ZI](https://www.st.com/en/evaluation-tools/nucleo-f767zi.html) | currently supported up to v0.3.2 (see [status](https://github.com/mROS-base/mros2-asp3-f767zi/issues/74)) |
-| [mros2-mbed](https://github.com/mROS-base/mros2-mbed) | [Mbed OS 6](https://github.com/ARMmbed/mbed-os) | Mbed enabled boards having an Ethernet port (See [detail](https://github.com/mROS-base/mros2-mbed#supported-environment)) | well maintained and easy to try |
 | [mros2-esp32](https://github.com/mROS-base/mros2-esp32) | [ESP-IDF FreeRTOS](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/freertos_idf.html) | ESP32 boards with 2.4 GHz Wi-Fi (See [detail](https://github.com/mROS-base/mros2-esp32#supported-environment)) | well maintained |
 | [mros2-posix](https://github.com/mROS-base/mros2-posix) | POSIX (pthread) | any machine that runs Linux | partly maintained |
+| [mros2-mbed](https://github.com/mROS-base/mros2-mbed) | [Mbed OS 6](https://github.com/ARMmbed/mbed-os) | Mbed enabled boards having an Ethernet port (See [detail](https://github.com/mROS-base/mros2-mbed#supported-environment)) | currently supported up to v0.5.4 |
+| [mros2-asp3-f767zi](https://github.com/mROS-base/mros2-asp3-f767zi) | [TOPPERS/ASP3](https://www.toppers.jp/en/project.html) | [STM32 NUCLEO-F767ZI](https://www.st.com/en/evaluation-tools/nucleo-f767zi.html) | currently supported up to v0.3.2 (see [status](https://github.com/mROS-base/mros2-asp3-f767zi/issues/74)) |
 
 Please let us know if you have a request for support for other boards/kernels, or if you could implement this layer on other platforms.
 
