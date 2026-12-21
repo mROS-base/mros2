@@ -538,7 +538,7 @@ namespace message_traits
 {
 template<>
 struct TypeName<geometry_msgs::msg::Vector3*> {
-  static const char* value()
+  static constexpr const char* value()
   {
     return "geometry_msgs::msg::dds_::Vector3_";
   }

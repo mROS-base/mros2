@@ -114,7 +114,7 @@ namespace message_traits
 
 template<>
 struct TypeName<std_msgs::msg::Int8*> {
-  static const char* value()
+  static constexpr const char* value()
   {
     return "std_msgs::msg::dds_::Int8_";
   }
