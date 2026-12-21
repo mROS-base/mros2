@@ -257,9 +257,23 @@ namespace mros2
   /*
    *  Node functions
    */
-  Node Node::create_node(std::string node_name)
+  // A literal was already checked while compiling, if the compiler can.
+  template <bool Topic>
+  static void reportNameError(const char *function,
+                              const detail::Name<Topic>& name)
+  {
+    const detail::NameError error = name.error();
+    if (error != detail::NameError::none)
+    {
+      MROS2_ERROR("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 name: %s",
+                  function, name.c_str(), detail::nameErrorText(error));
+    }
+  }
+
+  Node Node::create_node(const NodeName& node_name)
   {
     MROS2_DEBUG("[MROS2LIB] create_node");
+    reportNameError("create_node", node_name);
     MROS2_DEBUG("[MROS2LIB] start creating participant");
 
     while (domain_ptr == NULL)
@@ -270,7 +284,7 @@ namespace mros2
     Node node;
     node.part = domain_ptr->createParticipant();
     /* TODO: utilize node name */
-    node.node_name = node_name;
+    node.node_name = node_name.c_str();
     part_ptr = node.part;
     if (node.part == nullptr)
     {
@@ -289,8 +303,10 @@ namespace mros2
    *  Publisher functions
    */
   template <class T>
-  Publisher Node::create_publisher(const std::string& topic_name, const QoSProfile& qos)
+  Publisher Node::create_publisher(const TopicName& name, const QoSProfile& qos)
   {
+    const std::string topic_name = name.c_str();
+    reportNameError("create_publisher", name);
     rtps::Participant *const participant = activeParticipant();
     if (participant == nullptr)
     {
@@ -555,8 +571,10 @@ namespace mros2
    *  Subscriber functions
    */
   template <class T>
-  Subscriber Node::create_subscription(const std::string& topic_name, const QoSProfile& qos, void (*fp)(T *))
+  Subscriber Node::create_subscription(const TopicName& name, const QoSProfile& qos, void (*fp)(T *))
   {
+    const std::string topic_name = name.c_str();
+    reportNameError("create_subscription", name);
     rtps::Participant *const participant = activeParticipant();
     if (participant == nullptr)
     {

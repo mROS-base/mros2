@@ -11,6 +11,7 @@
 #include "lwip.h"
 #endif /* __MBED__ */
 #include "mros2/logging.h"
+#include "mros2/names.h"
 #include "mros2/qos.h"  // QoS support
 
 /* Statement to avoid link error */
@@ -50,29 +51,29 @@ namespace mros2
   {
   public:
     static Node create_node(
-        std::string node_name);
+        const NodeName& node_name);
 
     // New API: accept the full QoSProfile structure.
     template <class T>
     Publisher create_publisher(
-        const std::string& topic_name,
+        const TopicName& topic_name,
         const QoSProfile& qos);
 
     template <class T>
     Subscriber create_subscription(
-        const std::string& topic_name,
+        const TopicName& topic_name,
         const QoSProfile& qos,
         void (*fp)(T *));
 
     // Backward-compatible API: accept an integer history depth.
     template <class T>
     Publisher create_publisher(
-        std::string topic_name,
+        const TopicName& topic_name,
         int qos);
 
     template <class T>
     Subscriber create_subscription(
-        std::string topic_name,
+        const TopicName& topic_name,
         int qos,
         void (*fp)(T *));
 
@@ -234,13 +235,13 @@ namespace mros2
   // e.g. create_publisher<T>("topic", 10). The depth becomes a QoSProfile
   // with the project defaults for every other policy.
   template <class T>
-  inline Publisher Node::create_publisher(std::string topic_name, int qos)
+  inline Publisher Node::create_publisher(const TopicName& topic_name, int qos)
   {
     return create_publisher<T>(topic_name, QoSProfile(qos));
   }
 
   template <class T>
-  inline Subscriber Node::create_subscription(std::string topic_name, int qos,
+  inline Subscriber Node::create_subscription(const TopicName& topic_name, int qos,
                                               void (*fp)(T *))
   {
     return create_subscription<T>(topic_name, QoSProfile(qos), fp);
