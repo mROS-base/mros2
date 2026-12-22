@@ -257,7 +257,9 @@ namespace mros2
   /*
    *  Node functions
    */
-  // A literal was already checked while compiling, if the compiler can.
+  // A literal was already checked while compiling, if the compiler can. Only
+  // a warning: MROS2_ERROR would stop the program on Mbed, and such a name
+  // used to be accepted without any message.
   template <bool Topic>
   static void reportNameError(const char *function,
                               const detail::Name<Topic>& name)
@@ -265,7 +267,7 @@ namespace mros2
     const detail::NameError error = name.error();
     if (error != detail::NameError::none)
     {
-      MROS2_ERROR("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 name: %s",
+      MROS2_WARN("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 name: %s",
                   function, name.c_str(), detail::nameErrorText(error));
     }
   }
