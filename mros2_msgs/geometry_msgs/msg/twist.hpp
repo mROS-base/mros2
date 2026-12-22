@@ -477,7 +477,7 @@ namespace message_traits
 {
 template<>
 struct TypeName<geometry_msgs::msg::Twist*> {
-  static const char* value()
+  static constexpr const char* value()
   {
     return "geometry_msgs::msg::dds_::Twist_";
   }
