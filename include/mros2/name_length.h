@@ -27,6 +27,51 @@ constexpr std::size_t nameSize(const char *name)
   return size;
 }
 
+// Why a node or topic name is not valid in ROS 2, or nullptr if it is. The
+// rules of rmw_validate_node_name() and rmw_validate_full_topic_name(). A
+// topic name may start with '/': mros2 has no namespaces, so "/chatter" and
+// "chatter" are the same topic. The length is checked when the topic is
+// created, against MAX_TOPICNAME_LENGTH.
+constexpr const char *nameError(const char *name, bool topic)
+{
+  if (topic && *name == '/')
+  {
+    ++name;
+  }
+  if (*name == '\0')
+  {
+    return "it is empty";
+  }
+  bool tokenStart = true;
+  for (; *name != '\0'; ++name)
+  {
+    const char c = *name;
+    const bool digit = c >= '0' && c <= '9';
+    if (topic && c == '/')
+    {
+      if (tokenStart)
+      {
+        return "it has \"//\"";
+      }
+      tokenStart = true;
+      continue;
+    }
+    if (!digit && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+        c != '_')
+    {
+      return topic ? "only letters, digits, '_' and '/' are allowed"
+                   : "only letters, digits and '_' are allowed";
+    }
+    if (tokenStart && digit)
+    {
+      return topic ? "a digit must not come first, also after a '/'"
+                   : "a digit must not come first";
+    }
+    tokenStart = false;
+  }
+  return tokenStart ? "it ends with '/'" : nullptr;
+}
+
 // Size of the type name of T if it is known at compile time, otherwise 0:
 // headers from an older mros2_header_generator have a value() that is not
 // constexpr. Those are checked only at run time.

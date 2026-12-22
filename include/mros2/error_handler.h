@@ -21,7 +21,8 @@ enum class ErrorCode {
     WRITER_CREATION_FAILED = 3,
     READER_CREATION_FAILED = 4,
     TRANSPORT_ERROR = 5,
-    RESOURCE_EXHAUSTED = 6
+    RESOURCE_EXHAUSTED = 6,
+    INVALID_NAME = 7
 };
 
 // Fatal error handler for unrecoverable errors. Logs the error, then restarts

@@ -258,9 +258,31 @@ namespace mros2
   /*
    *  Node functions
    */
+  // Stops like an invalid QoS profile: an endpoint with such a name would
+  // not meet the ROS 2 one it is meant for.
+  static void checkName(const char *function, const std::string& name,
+                        bool topic)
+  {
+    const char *error = detail::nameError(name.c_str(), topic);
+    if (error != nullptr)
+    {
+      MROS2_ERROR("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 %s name: %s",
+                  function, name.c_str(), topic ? "topic" : "node", error);
+      handle_fatal_error(ErrorCode::INVALID_NAME,
+                         (std::string(function) + ":" + name).c_str());
+    }
+  }
+
+  // The topic name without the leading '/' of an absolute name.
+  static std::string relativeTopicName(const std::string& name)
+  {
+    return !name.empty() && name[0] == '/' ? name.substr(1) : name;
+  }
+
   Node Node::create_node(std::string node_name)
   {
     MROS2_DEBUG("[MROS2LIB] create_node");
+    checkName("create_node", node_name, false);
     MROS2_DEBUG("[MROS2LIB] start creating participant");
 
     while (domain_ptr == NULL)
@@ -316,8 +338,10 @@ namespace mros2
    *  Publisher functions
    */
   template <class T>
-  Publisher Node::create_publisher(const std::string& topic_name, const QoSProfile& qos)
+  Publisher Node::create_publisher(const std::string& name, const QoSProfile& qos)
   {
+    checkName("create_publisher", name, true);
+    const std::string topic_name = relativeTopicName(name);
     static_assert(
         detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
                              rtps::Config::MAX_TYPENAME_LENGTH>::value,
@@ -589,8 +613,10 @@ namespace mros2
    *  Subscriber functions
    */
   template <class T>
-  Subscriber Node::create_subscription(const std::string& topic_name, const QoSProfile& qos, void (*fp)(T *))
+  Subscriber Node::create_subscription(const std::string& name, const QoSProfile& qos, void (*fp)(T *))
   {
+    checkName("create_subscription", name, true);
+    const std::string topic_name = relativeTopicName(name);
     static_assert(
         detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
                              rtps::Config::MAX_TYPENAME_LENGTH>::value,
