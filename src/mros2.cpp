@@ -258,25 +258,31 @@ namespace mros2
   /*
    *  Node functions
    */
-  // A literal was already checked while compiling, if the compiler can. Only
-  // a warning: MROS2_ERROR would stop the program on Mbed, and such a name
-  // used to be accepted without any message.
-  template <bool Topic>
-  static void reportNameError(const char *function,
-                              const detail::Name<Topic>& name)
+  // Stops like an invalid QoS profile: an endpoint with such a name would
+  // not meet the ROS 2 one it is meant for.
+  static void checkName(const char *function, const std::string& name,
+                        bool topic)
   {
-    const detail::NameError error = name.error();
-    if (error != detail::NameError::none)
+    const char *error = detail::nameError(name.c_str(), topic);
+    if (error != nullptr)
     {
-      MROS2_WARN("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 name: %s",
-                  function, name.c_str(), detail::nameErrorText(error));
+      MROS2_ERROR("[MROS2LIB] %s(\"%s\"): not a valid ROS 2 %s name: %s",
+                  function, name.c_str(), topic ? "topic" : "node", error);
+      handle_fatal_error(ErrorCode::INVALID_NAME,
+                         (std::string(function) + ":" + name).c_str());
     }
   }
 
-  Node Node::create_node(const NodeName& node_name)
+  // The topic name without the leading '/' of an absolute name.
+  static std::string relativeTopicName(const std::string& name)
+  {
+    return !name.empty() && name[0] == '/' ? name.substr(1) : name;
+  }
+
+  Node Node::create_node(std::string node_name)
   {
     MROS2_DEBUG("[MROS2LIB] create_node");
-    reportNameError("create_node", node_name);
+    checkName("create_node", node_name, false);
     MROS2_DEBUG("[MROS2LIB] start creating participant");
 
     while (domain_ptr == NULL)
@@ -287,7 +293,7 @@ namespace mros2
     Node node;
     node.part = domain_ptr->createParticipant();
     /* TODO: utilize node name */
-    node.node_name = node_name.c_str();
+    node.node_name = node_name;
     part_ptr = node.part;
     if (node.part == nullptr)
     {
@@ -332,10 +338,10 @@ namespace mros2
    *  Publisher functions
    */
   template <class T>
-  Publisher Node::create_publisher(const TopicName& name, const QoSProfile& qos)
+  Publisher Node::create_publisher(const std::string& name, const QoSProfile& qos)
   {
-    const std::string topic_name = name.c_str();
-    reportNameError("create_publisher", name);
+    checkName("create_publisher", name, true);
+    const std::string topic_name = relativeTopicName(name);
     static_assert(
         detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
                              rtps::Config::MAX_TYPENAME_LENGTH>::value,
@@ -607,10 +613,10 @@ namespace mros2
    *  Subscriber functions
    */
   template <class T>
-  Subscriber Node::create_subscription(const TopicName& name, const QoSProfile& qos, void (*fp)(T *))
+  Subscriber Node::create_subscription(const std::string& name, const QoSProfile& qos, void (*fp)(T *))
   {
-    const std::string topic_name = name.c_str();
-    reportNameError("create_subscription", name);
+    checkName("create_subscription", name, true);
+    const std::string topic_name = relativeTopicName(name);
     static_assert(
         detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
                              rtps::Config::MAX_TYPENAME_LENGTH>::value,
