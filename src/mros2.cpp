@@ -372,9 +372,10 @@ namespace mros2
 
     if (writer == nullptr)
     {
-      MROS2_ERROR("[MROS2LIB] ERROR: failed to create writer in create_publisher()");
+      // First: on Mbed, MROS2_ERROR stops the program.
       reportLongNames("create_publisher", topic_name,
                       message_traits::TypeName<T *>().value());
+      MROS2_ERROR("[MROS2LIB] ERROR: failed to create writer in create_publisher()");
       handle_fatal_error(ErrorCode::WRITER_CREATION_FAILED,
                         ("create_publisher:" + topic_name).c_str());
     }
@@ -667,9 +668,10 @@ namespace mros2
 
     if (reader == nullptr)
     {
-      MROS2_ERROR("[MROS2LIB] ERROR: failed to create reader in create_subscription()");
+      // First: on Mbed, MROS2_ERROR stops the program.
       reportLongNames("create_subscription", topic_name,
                       message_traits::TypeName<T *>().value());
+      MROS2_ERROR("[MROS2LIB] ERROR: failed to create reader in create_subscription()");
       handle_fatal_error(ErrorCode::READER_CREATION_FAILED,
                         ("create_subscription:" + topic_name).c_str());
     }
