@@ -841,7 +841,7 @@ namespace message_traits
 
 template<>
 struct TypeName<sensor_msgs::msg::Image*> {
-  static const char* value()
+  static constexpr const char* value()
   {
     return "sensor_msgs::msg::dds_::Image_";
   }

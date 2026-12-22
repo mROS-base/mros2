@@ -1258,7 +1258,7 @@ namespace message_traits
 {
 template<>
 struct TypeName<{{msg.pkg}}::msg::{{msg.name}}*> {
-  static const char* value()
+  static constexpr const char* value()
   {
     return "{{msg.pkg}}::msg::dds_::{{msg.name}}_";
   }

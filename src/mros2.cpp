@@ -2,6 +2,7 @@
 #include "mros2/error_handler.h"
 #include "mros2/callback_gate.h"
 #include "mros2/message_decode.h"
+#include "mros2/name_length.h"
 #include "mros2/serialized_sample.h"
 
 #include <rtps/rtps.h>
@@ -301,6 +302,32 @@ namespace mros2
     return node;
   }
 
+  // Creating a writer or reader fails if a name does not fit; say which one.
+  static void reportLongNames(const char *function, const std::string& topic_name,
+                              const char *type_name)
+  {
+    const size_t topicSize = detail::nameSize(("rt/" + topic_name).c_str());
+    if (topicSize > rtps::Config::MAX_TOPICNAME_LENGTH)
+    {
+      MROS2_ERROR("[MROS2LIB] %s(%s): the topic name is too long; raise "
+                  "MAX_TOPICNAME_LENGTH to %u or more, now %u (see "
+                  "platform/rtps/config.h)",
+                  function, topic_name.c_str(),
+                  static_cast<unsigned>(topicSize),
+                  static_cast<unsigned>(rtps::Config::MAX_TOPICNAME_LENGTH));
+    }
+    const size_t typeSize = detail::nameSize(type_name);
+    if (typeSize > rtps::Config::MAX_TYPENAME_LENGTH)
+    {
+      MROS2_ERROR("[MROS2LIB] %s(%s): the type name %s is too long; raise "
+                  "MAX_TYPENAME_LENGTH to %u or more, now %u (see "
+                  "platform/rtps/config.h)",
+                  function, topic_name.c_str(), type_name,
+                  static_cast<unsigned>(typeSize),
+                  static_cast<unsigned>(rtps::Config::MAX_TYPENAME_LENGTH));
+    }
+  }
+
   /*
    *  Publisher functions
    */
@@ -309,6 +336,10 @@ namespace mros2
   {
     const std::string topic_name = name.c_str();
     reportNameError("create_publisher", name);
+    static_assert(
+        detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
+                             rtps::Config::MAX_TYPENAME_LENGTH>::value,
+        "type name too long");
     rtps::Participant *const participant = activeParticipant();
     if (participant == nullptr)
     {
@@ -360,6 +391,8 @@ namespace mros2
     if (writer == nullptr)
     {
       MROS2_ERROR("[MROS2LIB] ERROR: failed to create writer in create_publisher()");
+      reportLongNames("create_publisher", topic_name,
+                      message_traits::TypeName<T *>().value());
       handle_fatal_error(ErrorCode::WRITER_CREATION_FAILED,
                         ("create_publisher:" + topic_name).c_str());
     }
@@ -577,6 +610,10 @@ namespace mros2
   {
     const std::string topic_name = name.c_str();
     reportNameError("create_subscription", name);
+    static_assert(
+        detail::TypeNameFits<T, detail::StaticTypeNameSize<T>::value,
+                             rtps::Config::MAX_TYPENAME_LENGTH>::value,
+        "type name too long");
     rtps::Participant *const participant = activeParticipant();
     if (participant == nullptr)
     {
@@ -651,6 +688,8 @@ namespace mros2
     if (reader == nullptr)
     {
       MROS2_ERROR("[MROS2LIB] ERROR: failed to create reader in create_subscription()");
+      reportLongNames("create_subscription", topic_name,
+                      message_traits::TypeName<T *>().value());
       handle_fatal_error(ErrorCode::READER_CREATION_FAILED,
                         ("create_subscription:" + topic_name).c_str());
     }
