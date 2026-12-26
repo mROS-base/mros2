@@ -1,5 +1,6 @@
 #include <string>
 #include <cstring>
+#include "mros2/decode_allocation.h"
 #include <utility>
 
 namespace std_msgs
@@ -91,6 +92,10 @@ public:
         decodedSize > 0 && stringData[decodedSize - 1] == 0
             ? decodedSize - 1
             : decodedSize;
+    if (!mros2::decode_can_allocate(
+            static_cast<uint64_t>(applicationSize) + 1U)) {
+      return false;
+    }
     std::string decodedFrame(
         reinterpret_cast<const char *>(stringData), applicationSize);
     sec = decodedSec;
@@ -166,7 +171,7 @@ public:
   }
 
 private:
-  std::string type_name = "std_msgs::msg::dds_::Header";
+  static constexpr const char *type_name = "std_msgs::msg::dds_::Header";
 };
 }//namspace msg
 }//namespace std_msgs

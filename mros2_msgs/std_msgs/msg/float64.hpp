@@ -104,7 +104,7 @@ public:
   }
 
 private:
-  std::string type_name = "std_msgs::msg::dds_::Float64";
+  static constexpr const char *type_name = "std_msgs::msg::dds_::Float64";
 };
 }//namspace msg
 }//namespace std_msgs
