@@ -1,36 +1,39 @@
 # mros2
 
-`mros2` (formally mROS 2) realizes an agent-less and lightweight runtime environment compatible with ROS 2 for embedded devices.
+`mros2` (formerly mROS 2) realizes an agent-less and lightweight runtime environment compatible with ROS 2 for embedded devices.
 It consists of basic APIs for pub/sub communication, RTPS protocol, UDP/IP stack, and real-time kernel.
 Embedded nodes can now communicate directly with native ROS 2 nodes via topic!
 
-This repository maintains the communication layer of mROS 2, that mainly offers pub/sub APIs compatible with [rclcpp](https://docs.ros2.org/dashing/api/rclcpp/index.html) for embedded devices. 
-[ROS 2](https://docs.ros.org/en/dashing/) is a de-fact platform for the robot system development and provides pub/sub communication infrastructure with the DDS/RTPS protocol.
+This repository maintains the communication layer of mROS 2, which mainly offers pub/sub APIs compatible with [rclcpp](https://docs.ros2.org/dashing/api/rclcpp/index.html) for embedded devices. 
+[ROS 2](https://docs.ros.org/) is a de facto platform for robot system development and provides pub/sub communication infrastructure with the DDS/RTPS protocol.
 
 ## Features
 
 - **Agent-less**: A node on mROS 2 autonomously discovers communication nodes on the host. No agent/bridge is required for pub/sub communication from the embedded devices.
-  - mros2 adopts [embeddedRTPS](https://github.com/mROS-base/embeddedRTPS) with some modifications. 
+  - mros2 employs [embeddedRTPS](https://github.com/mROS-base/embeddedRTPS) with some modifications. 
 - **Lightweight**: mROS 2 APIs are implemented by C++ to be operated on the embedded devices. All software stacks are also implemented only in C/C++.
-- **Real-time**: mROS 2 uses the real-time kernel (e.g., [TOPPERS kernel](https://www.toppers.jp/en/project.html), [Mbed OS](https://os.mbed.com/mbed-os/)) as the runtime platform in order to enhance the real-time capability.
+- **Real-time**: mROS 2 can run on a real-time operating system such as FreeRTOS on ESP32 in order to enhance the real-time capability.
 
 ## Functionalities and limitations
 
 Here are the functionalities that mROS 2 offers for you, and current limitations (a.k.a call for your contributions!).
 
 - Pub/Sub communication via Topic is supported
-  - [Built-in-types](https://docs.ros.org/en/foxy/Concepts/About-ROS-Interfaces.html#field-types)
-    - `wstring` (UTF-16) is not provided due to its difficulty in verification, but it is unlikely to be used.
-    - `array` types are not supported
-  - Some custom message types (e.g., Twist, Pose)
-    - Please check [#generating-header-files-for-custom-msgtypes](https://github.com/mROS-base/mros2#generating-header-files-for-custom-msgtypes) for more details.
-    - Fragmented message types (that exceed one packet) are experimentally supported. See [PR#36](https://github.com/mROS-base/mros2/pull/36) for more details.
-    - We think variable-length types cannot be handled, probably due to the limitation of lwIP.
-  - From v0.6.0, `create_publisher()` and `create_subscription()` take a `mros2::QoSProfile` (Reliability, Durability, History, Deadline, Lifespan, Liveliness and Resource Limits), and endpoints match by QoS as in DDS. See [docs/qos.md](docs/qos.md) for the supported policies, matching rules and the migration guide.
+  - See [mros2_msgs](mros2_msgs/) for the bundled message types and [Generating header files for custom MsgTypes](#generating-header-files-for-custom-msgtypes) for custom types.
+  - Variable-length fields such as strings are supported. Message size is limited by the platform configuration and available memory. Support for [fragmented messages](https://github.com/mROS-base/mros2/pull/36) is experimental.
+  - `wstring` is unsupported. Support for arrays and sequences depends on the element type and the message generator.
+  - From v0.6.0, `create_publisher()` and `create_subscription()` take a `mros2::QoSProfile` (Reliability, Durability, History, Deadline, Lifespan, Liveliness, and Resource Limits), and endpoints match by QoS as in DDS. See [docs/qos.md](docs/qos.md) for the supported policies, matching rules, and the migration guide.
 - Service, Actions, and Parameters are not supported
   - Please let us know if you want to use them as soon as possible. We can consider raising the priority of these supports.
 - mros2 node name cannot be observed from ROS 2 host (see [Issue#44](https://github.com/mROS-base/mros2/issues/44))
-- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it, and a build with an older standard stops with an error.
+- mros2 and embeddedRTPS need C++17. The `mros2` CMake target requests it.
+
+## ROS 2 compatibility
+
+**mROS 2 v0.7.0 adds support for ROS 2 Jazzy Jalisco while retaining support for ROS 2 Humble Hawksbill.**
+We tested bidirectional topic communication with Fast DDS on both distributions, using Reliable and Best Effort QoS.
+ 
+When you use a platform repository such as [mros2-esp32](https://github.com/mROS-base/mros2-esp32), check which version of `mros2` it pins. For Jazzy support, use a revision that includes mros2 v0.7.0 or later.
 
 ## Supported platform
 
@@ -49,10 +52,7 @@ Please let us know if you have a request for support for other boards/kernels, o
 
 ## Generating header files for custom MsgTypes
 
-You can use almost any [built-in-types in ROS 2](https://docs.ros.org/en/rolling/Concepts/About-ROS-Interfaces.html#field-types) on the embedded device.
-Not that `array` types are not supported yet.
-
-You can also use following message types that are commonly used. We have prepared and located them in `mros2_msgs/`.
+The [bundled message headers](mros2_msgs/) include the following types.
 
 - [geometry_msgs/msg/Twist](https://docs.ros2.org/latest/api/geometry_msgs/msg/Twist.html)
 - [geometry_msgs/msg/Vector3](https://docs.ros2.org/latest/api/geometry_msgs/msg/Vector3.html)
@@ -61,7 +61,7 @@ You can also use following message types that are commonly used. We have prepare
 - [geometry_msgs/msg/Quaternion](https://docs.ros2.org/latest/api/geometry_msgs/msg/Quaternion.html)
 - [sensor_msgs/msg/Image](https://docs.ros2.org/latest/api/sensor_msgs/msg/Image.html) (experimental)
 
-In additon, you can define a customized message type in the same way as in ROS 2, and use its header file for your application.  
+You can also define a custom message using a ROS 2 `.msg` file and generate a C++ header for your application.
 The rest of this section describes how to generate header files for your own MsgTypes. 
 The example assumes the location as `<this_repo_dir>/mros2_msgs/` and target as `geometry_msgs::msg::Twist`.
 The location is arbitrary, but be careful with the paths of the Python script and the .msg file.
@@ -110,19 +110,18 @@ geometry_msgs/msg:
 twist.hpp  vector3.hpp  Twist.msg  Vector3.msg
 ```
 
-You can now use them in your applicaton like this.
+After initializing mROS 2 and creating a node, use the generated header to create a publisher. For example, this function returns a Reliable publisher with a history depth of 10.
 
-```
-#include "mros2.hpp"
-#include "mros2-platform.hpp"
+```cpp
+#include "mros2.h"
+#include "mros2-platform.h"
 #include "geometry_msgs/msg/vector3.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 
-int main(int argc, char * argv[])
+mros2::Publisher make_twist_publisher(mros2::Node& node)
 {
-<snip.>
-  pub = node.create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 10);
-<snip.>
+  return node.create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", mros2::QoSProfile(10));
+}
 ```
 
 When you generated your own header files at an arbitrary location, you need to add its path as an include path for build (e.g., CMakeLists.txt).
