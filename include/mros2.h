@@ -11,6 +11,7 @@
 #include "lwip.h"
 #endif /* __MBED__ */
 #include "mros2/logging.h"
+#include "mros2/decode_allocation.h"  // mros2_platform_largest_free_block
 #include "mros2/qos.h"  // QoS support
 
 /* Statement to avoid link error */

@@ -1,6 +1,7 @@
 #include "mros2.h"
 #include "mros2/error_handler.h"
 #include "mros2/callback_gate.h"
+#include "mros2/decode_allocation.h"
 #include "mros2/message_decode.h"
 #include "mros2/name_length.h"
 #include "mros2/serialized_sample.h"
@@ -8,6 +9,7 @@
 #include <rtps/rtps.h>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <type_traits>
@@ -33,6 +35,22 @@ namespace mros2
   static_assert(MROS2_FRAGMENT_BUFFER_SIZE % 4 == 0,
                 "fragment buffer size must be a multiple of 4");
 
+  // The budget is shared by every decode on the reader thread
+  // (decode_allocation.h).
+  static_assert(rtps::Config::THREAD_POOL_NUM_READERS == 1,
+                "the decode allocation budget assumes one reader thread");
+
+} /* namespace mros2 */
+
+// Replaced by a platform that can query its heap (see
+// mros2/decode_allocation.h).
+extern "C" __attribute__((weak)) size_t mros2_platform_largest_free_block(void)
+{
+  return SIZE_MAX;
+}
+
+namespace mros2
+{
   rtps::Domain *domain_ptr = NULL;
   // Cleared by shutdown(); endpoint creation reads it once.
   std::atomic<rtps::Participant *> part_ptr{nullptr};
@@ -819,9 +837,22 @@ namespace mros2
 
     T msg;
     const uint8_t *cacheData = cacheChange.getData();
-    if (!copyMessageFromBoundedBuffer(
-            msg, &cacheData[4], cacheChange.getDataSize() - 4U)) {
-      return;
+    {
+      // The decoder checks each allocation against this sample's budget
+      // first (decode_allocation.h). A refused one is reported; a malformed
+      // sample is dropped silently, as before.
+      DecodeBudgetScope budget;
+      if (!copyMessageFromBoundedBuffer(
+              msg, &cacheData[4], cacheChange.getDataSize() - 4U)) {
+        if (budget.refused() != 0) {
+          MROS2_ERROR("[MROS2LIB] subscription: dropped a %u-byte sample, "
+                      "its %lu-byte block did not fit in what the heap's "
+                      "largest free block had left",
+                      static_cast<unsigned>(cacheChange.getDataSize() - 4U),
+                      static_cast<unsigned long>(budget.refused()));
+        }
+        return;
+      }
     }
 
     void (*fp)(T *) = nullptr;

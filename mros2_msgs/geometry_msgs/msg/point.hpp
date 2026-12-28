@@ -529,7 +529,7 @@ public:
   }
 
 private:
-  std::string type_name = "geometry_msgs::msg::dds_::Point";
+  static constexpr const char *type_name = "geometry_msgs::msg::dds_::Point";
 };
 };
 }

@@ -104,7 +104,7 @@ public:
   }
 
 private:
-  std::string type_name = "std_msgs::msg::dds_::UInt32";
+  static constexpr const char *type_name = "std_msgs::msg::dds_::UInt32";
 };
 }//namspace msg
 }//namespace std_msgs

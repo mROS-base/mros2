@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include "mros2/decode_allocation.h"
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -580,7 +581,7 @@ public:
       memcpy(destination, addrPtr + offset, length);
       offset += length;
     };
-    auto getString = [&](std::string &destination)
+    auto getString = [&](std::string &destination) -> bool
     {
       align(4);
       uint32_t wireSize = 0;
@@ -589,26 +590,39 @@ public:
           wireSize > 0 && addrPtr[offset + wireSize - 1] == 0
               ? wireSize - 1
               : wireSize;
-      destination.assign(
+      if (!mros2::decode_can_allocate(
+              static_cast<uint64_t>(applicationSize) + 1U)) {
+        return false;
+      }
+      // Exactly applicationSize + 1 bytes: construct, then move: assign() would grow the string past n + 1.
+      destination = std::string(
           reinterpret_cast<const char *>(addrPtr + offset),
           applicationSize);
       offset += wireSize;
+      return true;
     };
 
     align(4);
     get(&decoded.sec, sizeof(decoded.sec));
     get(&decoded.nanosec, sizeof(decoded.nanosec));
-    getString(decoded.frame_id);
+    if (!getString(decoded.frame_id)) {
+      return false;
+    }
     align(4);
     get(&decoded.height, sizeof(decoded.height));
     get(&decoded.width, sizeof(decoded.width));
-    getString(decoded.encoding);
+    if (!getString(decoded.encoding)) {
+      return false;
+    }
     get(&decoded.is_bigendian, sizeof(decoded.is_bigendian));
     align(4);
     get(&decoded.step, sizeof(decoded.step));
     align(4);
     uint32_t dataSize = 0;
     get(&dataSize, sizeof(dataSize));
+    if (!mros2::decode_can_allocate(dataSize)) {
+      return false;
+    }
     decoded.data.assign(addrPtr + offset, addrPtr + offset + dataSize);
     offset += dataSize;
     decoded.cntSub = consumedBytes;
@@ -831,7 +845,7 @@ public:
   }
 
 private:
-  std::string type_name = "std_sensor::msg::dds_::Image";
+  static constexpr const char *type_name = "std_sensor::msg::dds_::Image";
 };
 }//namspace msg
 }//namespace sensor_msgs

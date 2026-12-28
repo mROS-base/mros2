@@ -4,6 +4,7 @@
 #include <iostream>
 #include <string>
 #include <cstring>
+#include "mros2/decode_allocation.h"
 {%- set ns = namespace(break=0) -%}
 {%- for def_data in msg.def %}
 {%- if def_data.isArray %}
@@ -822,6 +823,12 @@ public:
       }
       {% else %}
       decoded.{{def_data.typeName}}.clear();
+      if (!mros2::decode_can_allocate(
+              static_cast<uint64_t>(arraySize) *
+              sizeof({{def_data.cppType}})))
+      {
+        return false;
+      }
       decoded.{{def_data.typeName}}.reserve(arraySize);
       {% endif %}
       for (uint32_t index = 0; index < arraySize; ++index)
@@ -882,6 +889,11 @@ public:
         return false;
       }
       decoded.{{def_data.typeName}}.clear();
+      if (!mros2::decode_can_allocate(
+              static_cast<uint64_t>(arraySize) * sizeof(std::string)))
+      {
+        return false;
+      }
       decoded.{{def_data.typeName}}.reserve(arraySize);
       for (uint32_t index = 0; index < arraySize; ++index)
       {
@@ -895,9 +907,16 @@ public:
         {
           return false;
         }
+        const uint32_t applicationSize =
+            applicationStringSize(addrPtr + offset, stringSize);
+        if (!mros2::decode_can_allocate(
+                static_cast<uint64_t>(applicationSize) + 1U))
+        {
+          return false;
+        }
         decoded.{{def_data.typeName}}.emplace_back(
             reinterpret_cast<const char *>(addrPtr + offset),
-            applicationStringSize(addrPtr + offset, stringSize));
+            applicationSize);
         offset += stringSize;
       }
       {% else %}
@@ -907,7 +926,8 @@ public:
       }
       const uint64_t byteCount =
           static_cast<uint64_t>(arraySize) * {{def_data.size}};
-      if (byteCount > availableBytes - offset)
+      if (byteCount > availableBytes - offset ||
+          !mros2::decode_can_allocate(byteCount))
       {
         return false;
       }
@@ -931,9 +951,17 @@ public:
       {
         return false;
       }
-      decoded.{{def_data.typeName}}.assign(
+      const uint32_t applicationSize =
+          applicationStringSize(addrPtr + offset, stringSize);
+      if (!mros2::decode_can_allocate(
+              static_cast<uint64_t>(applicationSize) + 1U))
+      {
+        return false;
+      }
+      // Exactly applicationSize + 1 bytes: construct, then move: assign() would grow the string past n + 1.
+      decoded.{{def_data.typeName}} = std::string(
           reinterpret_cast<const char *>(addrPtr + offset),
-          applicationStringSize(addrPtr + offset, stringSize));
+          applicationSize);
       offset += stringSize;
     }
     {% elif def_data.cppType == "header" %}
@@ -950,9 +978,16 @@ public:
       {
         return false;
       }
-      decoded.frame_id.assign(
+      const uint32_t applicationSize =
+          applicationStringSize(addrPtr + offset, stringSize);
+      if (!mros2::decode_can_allocate(
+              static_cast<uint64_t>(applicationSize) + 1U))
+      {
+        return false;
+      }
+      decoded.frame_id = std::string(
           reinterpret_cast<const char *>(addrPtr + offset),
-          applicationStringSize(addrPtr + offset, stringSize));
+          applicationSize);
       offset += stringSize;
     }
     {% else %}
@@ -1249,7 +1284,7 @@ public:
   }
 
 private:
-  std::string type_name = "{{msg.pkg}}::msg::dds_::{{msg.name}}";
+  static constexpr const char *type_name = "{{msg.pkg}}::msg::dds_::{{msg.name}}";
 };
 };
 }

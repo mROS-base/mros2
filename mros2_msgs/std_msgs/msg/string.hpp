@@ -1,5 +1,6 @@
 #include <string>
 #include <cstring>
+#include "mros2/decode_allocation.h"
 
 namespace std_msgs
 {
@@ -73,7 +74,12 @@ public:
         boundedSize > 0 && stringData[boundedSize - 1] == 0
             ? boundedSize - 1
             : boundedSize;
-    data.assign(
+    if (!mros2::decode_can_allocate(
+            static_cast<uint64_t>(applicationSize) + 1U)) {
+      return false;
+    }
+    // Exactly applicationSize + 1 bytes: construct, then move: assign() would grow the string past n + 1.
+    data = std::string(
         reinterpret_cast<const char *>(stringData), applicationSize);
     subSize = boundedSize;
     return true;
@@ -169,7 +175,7 @@ public:
   }
 
 private:
-  std::string type_name = "std_msgs::msg::dds_::String";
+  static constexpr const char *type_name = "std_msgs::msg::dds_::String";
 };
 }//namspace msg
 }//namespace std_msgs
